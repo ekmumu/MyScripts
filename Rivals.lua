@@ -1,4 +1,4 @@
--- MUMU PRO (V63 - 連射甩槍 Hold Snap + 靜默瞄準節流強化版 / 修復整理版)
+-- MUMU PRO (V63 - 連射甩槍 Hold Snap + 靜默瞄準節流強化版 / 修復整理 + 升級版 UI)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -47,7 +47,7 @@ end)
 local DrawingOK = (typeof(Drawing) == "table" or typeof(Drawing) == "userdata") and (Drawing.new ~= nil)
 if DrawingOK then
 	_G.MUMU_FOV_CIRCLE = Drawing.new("Circle")
-	_G.MUMU_FOV_CIRCLE.Color = Color3.fromRGB(124, 156, 255)
+	_G.MUMU_FOV_CIRCLE.Color = Color3.fromRGB(108, 152, 255)
 	_G.MUMU_FOV_CIRCLE.Thickness = 1.4
 	_G.MUMU_FOV_CIRCLE.Filled = false
 	_G.MUMU_FOV_CIRCLE.Transparency = 0.65
@@ -236,7 +236,7 @@ local function FindBestSnapTarget(myPos, screenCenter)
 	return bestPlayer, bestChar
 end
 
--- ===== 升級版 UI 生成（替換原本 MUMU PRO V63 的 UI 區塊） =====
+-- ===== 升級版 UI 生成 =====
 local SafeGui = (gethui and gethui()) or game:GetService("CoreGui")
 if SafeGui:FindFirstChild("MUMU_UI") then SafeGui.MUMU_UI:Destroy() end
 
@@ -277,7 +277,6 @@ mainStroke.Color = Theme.Stroke
 mainStroke.Thickness = 1.2
 mainStroke.Transparency = 0.15
 
--- 頂部漸層飾條
 local TopAccent = Instance.new("Frame")
 TopAccent.Size = UDim2.new(1, 0, 0, 3)
 TopAccent.BorderSizePixel = 0
@@ -305,7 +304,7 @@ topLine.BorderSizePixel = 0
 topLine.Parent = Topbar
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(0, 165, 1, 0)
+Title.Size = UDim2.new(0, 110, 1, 0)
 Title.Position = UDim2.new(0, 18, 0, 0)
 Title.Text = "MUMU PRO"
 Title.TextColor3 = Theme.Text
@@ -317,7 +316,7 @@ Title.Parent = Topbar
 
 local VerPill = Instance.new("TextLabel")
 VerPill.Size = UDim2.fromOffset(46, 20)
-VerPill.Position = UDim2.new(0, 124, 0.5, -10)
+VerPill.Position = UDim2.new(0, 126, 0.5, -10)
 VerPill.Text = "V63"
 VerPill.TextColor3 = Theme.Accent
 VerPill.Font = Enum.Font.GothamBold
@@ -328,7 +327,7 @@ Instance.new("UICorner", VerPill).CornerRadius = UDim.new(1, 0)
 
 local StatusBadge = Instance.new("TextLabel")
 StatusBadge.Size = UDim2.fromOffset(146, 26)
-StatusBadge.Position = UDim2.new(0, 182, 0.5, -13)
+StatusBadge.Position = UDim2.new(0, 184, 0.5, -13)
 StatusBadge.Text = "HOLD SNAP: ON"
 StatusBadge.TextColor3 = Theme.Good
 StatusBadge.Font = Enum.Font.GothamBold
@@ -408,7 +407,6 @@ ContentArea.Position = UDim2.new(0, 202, 0, 12)
 ContentArea.BackgroundTransparency = 1
 ContentArea.Parent = Body
 
--- 右下角輕量提示 Toast
 local Toast = Instance.new("TextLabel")
 Toast.Size = UDim2.fromOffset(220, 32)
 Toast.Position = UDim2.new(1, -234, 1, -46)
@@ -666,11 +664,51 @@ local function CreateSlider(parent, name, key, min, max, suffix)
 		applyX(UIS:GetMouseLocation().X)
 	end)
 end
+
+local TabLegit = CreateTab("常規 Legit", true)
+CreateToggle(TabLegit, "啟用自瞄 (Aimbot)", "按住右鍵平滑追蹤目標", "Aimbot")
+CreateToggle(TabLegit, "隊伍偵測 (Team Check)", "自動排除隊友", "TeamCheck")
+CreateToggle(TabLegit, "自動開火 (TriggerBot)", "準星對準可見敵人時自動射擊", "TriggerBot")
+CreateSlider(TabLegit, "自動開火延遲", "TriggerDelay", 0.01, 0.25, "s")
+CreateToggle(TabLegit, "顯示 FOV 範圍圈", nil, "ShowFOV")
+CreateToggle(TabLegit, "隔牆不瞄 (Wall Check)", nil, "WallCheck")
+CreateSlider(TabLegit, "自瞄平滑度 (1=最快)", "AimbotSens", 1.0, 10.0)
+CreateToggle(TabLegit, "黏性瞄準 (Sticky Aim)", nil, "StickyAim")
+CreateSlider(TabLegit, "自瞄範圍 (FOV)", "FOV", 50, 800, "px")
+
+local TabRage = CreateTab("暴力 Rage", false)
+CreateToggle(TabRage, "靜默自瞄 (Silent Aim)", "攔截射線與滑鼠命中點", "SilentAim")
+CreateSlider(TabRage, "靜默鎖定節流", "SilentStickTime", 0.02, 0.25, "s")
+CreateToggle(TabRage, "連射持續甩槍 (Hold Snap)", "左鍵按住連射時持續跟隨目標", "HoldSnap")
+CreateSlider(TabRage, "甩槍跟隨強度", "SnapStrength", 0.1, 1.0)
+CreateSlider(TabRage, "甩槍搜尋範圍", "SnapFOV", 80, 800, "px")
+CreateToggle(TabRage, "單發瞬間甩槍 (Snap Aim)", nil, "RageSnap")
+CreateToggle(TabRage, "開鏡自動連發 (Rage Auto Click)", nil, "RageAutoClick")
+CreateToggle(TabRage, "動態物理預判", nil, "UseDynamicPred")
+CreateSlider(TabRage, "子彈速度", "BulletSpeed", 500, 5000)
+
+local TabVisuals = CreateTab("透視 Visuals", false)
+CreateToggle(TabVisuals, "啟用透視 (ESP)", nil, "ESP")
+CreateToggle(TabVisuals, "顯示名稱與距離", nil, "NameESP")
+CreateToggle(TabVisuals, "恆定方框 (Constant Box)", nil, "ConstantBox")
+CreateToggle(TabVisuals, "顯示血條 (Health Bar)", nil, "HealthBar")
+CreateToggle(TabVisuals, "顯示隊友透視 (Team ESP)", nil, "TeamESP")
+
+local TabPlayer = CreateTab("玩家 Player", false)
+CreateToggle(TabPlayer, "飛行模式 (Fly)", "WASD + Space / Ctrl", "Fly")
+CreateSlider(TabPlayer, "飛行速度", "FlySpeed", 20, 300)
+CreateToggle(TabPlayer, "加速模式 (Speed Hack)", nil, "SpeedHack")
+CreateSlider(TabPlayer, "移動速度", "WalkSpeed", 16, 300)
+CreateToggle(TabPlayer, "無限跳躍 (Inf Jump)", nil, "InfJump")
+CreateToggle(TabPlayer, "穿牆模式 (Noclip)", nil, "Noclip", function(state) ToggleNoclip(state) end)
+
 -- 最小化與拖曳
 local minimized = false
 MinBtn.MouseButton1Click:Connect(function()
-	minimized = not minimized; Body.Visible = not minimized; MinBtn.Text = minimized and "+" or "—"
-	TweenService:Create(Main, TweenInfo.new(0.16), { Size = minimized and UDim2.fromOffset(330, 54) or UDim2.fromOffset(640, 450) }):Play()
+	minimized = not minimized
+	Body.Visible = not minimized
+	MinBtn.Text = minimized and "+" or "—"
+	TweenService:Create(Main, TweenInfo.new(0.16), { Size = minimized and UDim2.fromOffset(330, 56) or UDim2.fromOffset(680, 470) }):Play()
 end)
 
 local draggingUI, dragStart, startPos = false, nil, nil
@@ -705,7 +743,10 @@ UIS.InputBegan:Connect(function(i, gp)
 				end
 			end
 		end
-		if c then Whitelisted[c.UserId] = not Whitelisted[c.UserId] end
+		if c then
+			Whitelisted[c.UserId] = not Whitelisted[c.UserId]
+			showToast((Whitelisted[c.UserId] and "加入白名單: " or "移除白名單: ") .. c.DisplayName)
+		end
 	end
 	if not gp and i.UserInputType == Enum.UserInputType.MouseButton1 and Settings.RageSnap then
 		local closestPlayer, closest = FindBestSnapTarget(Camera.CFrame.Position, Camera.ViewportSize / 2)
