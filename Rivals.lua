@@ -236,93 +236,269 @@ local function FindBestSnapTarget(myPos, screenCenter)
 	return bestPlayer, bestChar
 end
 
--- UI 生成
+-- ===== 升級版 UI 生成（替換原本 MUMU PRO V63 的 UI 區塊） =====
 local SafeGui = (gethui and gethui()) or game:GetService("CoreGui")
 if SafeGui:FindFirstChild("MUMU_UI") then SafeGui.MUMU_UI:Destroy() end
 
 local Theme = {
-	Bg = Color3.fromRGB(14, 16, 22), Panel = Color3.fromRGB(22, 25, 34), Card = Color3.fromRGB(28, 32, 43),
-	Stroke = Color3.fromRGB(44, 50, 68), Accent = Color3.fromRGB(116, 148, 255), AccentSoft = Color3.fromRGB(46, 58, 96),
-	Text = Color3.fromRGB(238, 241, 250), Muted = Color3.fromRGB(145, 154, 178), Good = Color3.fromRGB(76, 217, 130),
+	Bg = Color3.fromRGB(11, 14, 22),
+	Panel = Color3.fromRGB(17, 21, 33),
+	Card = Color3.fromRGB(24, 29, 45),
+	CardHover = Color3.fromRGB(30, 36, 56),
+	Stroke = Color3.fromRGB(48, 58, 86),
+	Accent = Color3.fromRGB(108, 152, 255),
+	Accent2 = Color3.fromRGB(154, 118, 255),
+	AccentSoft = Color3.fromRGB(38, 52, 92),
+	Text = Color3.fromRGB(242, 246, 255),
+	Muted = Color3.fromRGB(142, 154, 186),
+	Good = Color3.fromRGB(72, 224, 142),
+	GoodBg = Color3.fromRGB(20, 48, 40),
+	WarnBg = Color3.fromRGB(52, 36, 22),
+	Warn = Color3.fromRGB(255, 196, 86),
 }
 
 local SG = Instance.new("ScreenGui")
-SG.Name = "MUMU_UI"; SG.ResetOnSpawn = false; SG.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; SG.Parent = SafeGui
+SG.Name = "MUMU_UI"
+SG.ResetOnSpawn = false
+SG.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+SG.Parent = SafeGui
 
 local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(640, 450); Main.Position = UDim2.fromScale(0.5, 0.5); Main.AnchorPoint = v2new(0.5, 0.5)
-Main.BackgroundColor3 = Theme.Bg; Main.ClipsDescendants = true; Main.Parent = SG
-Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
-local mainStroke = Instance.new("UIStroke", Main); mainStroke.Color = Theme.Stroke; mainStroke.Thickness = 1.2
+Main.Size = UDim2.fromOffset(680, 470)
+Main.Position = UDim2.fromScale(0.5, 0.5)
+Main.AnchorPoint = v2new(0.5, 0.5)
+Main.BackgroundColor3 = Theme.Bg
+Main.ClipsDescendants = true
+Main.Parent = SG
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 14)
+
+local mainStroke = Instance.new("UIStroke", Main)
+mainStroke.Color = Theme.Stroke
+mainStroke.Thickness = 1.2
+mainStroke.Transparency = 0.15
+
+-- 頂部漸層飾條
+local TopAccent = Instance.new("Frame")
+TopAccent.Size = UDim2.new(1, 0, 0, 3)
+TopAccent.BorderSizePixel = 0
+TopAccent.ZIndex = 4
+TopAccent.Parent = Main
+local topGrad = Instance.new("UIGradient", TopAccent)
+topGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Theme.Accent),
+	ColorSequenceKeypoint.new(0.5, Theme.Accent2),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(72, 224, 142)),
+})
 
 local Topbar = Instance.new("Frame")
-Topbar.Size = UDim2.new(1, 0, 0, 54); Topbar.BackgroundColor3 = Theme.Panel; Topbar.BorderSizePixel = 0; Topbar.Parent = Main
+Topbar.Size = UDim2.new(1, 0, 0, 56)
+Topbar.BackgroundColor3 = Theme.Panel
+Topbar.BorderSizePixel = 0
+Topbar.Parent = Main
+
+local topLine = Instance.new("Frame")
+topLine.Size = UDim2.new(1, 0, 0, 1)
+topLine.Position = UDim2.new(0, 0, 1, -1)
+topLine.BackgroundColor3 = Theme.Stroke
+topLine.BackgroundTransparency = 0.45
+topLine.BorderSizePixel = 0
+topLine.Parent = Topbar
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(0, 240, 1, 0); Title.Position = UDim2.new(0, 18, 0, 0); Title.Text = "MUMU PRO  V63"
-Title.TextColor3 = Theme.Text; Title.Font = Enum.Font.GothamBold; Title.TextSize = 18
-Title.BackgroundTransparency = 1; Title.TextXAlignment = Enum.TextXAlignment.Left; Title.Parent = Topbar
+Title.Size = UDim2.new(0, 165, 1, 0)
+Title.Position = UDim2.new(0, 18, 0, 0)
+Title.Text = "MUMU PRO"
+Title.TextColor3 = Theme.Text
+Title.Font = Enum.Font.GothamBlack
+Title.TextSize = 18
+Title.BackgroundTransparency = 1
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Topbar
+
+local VerPill = Instance.new("TextLabel")
+VerPill.Size = UDim2.fromOffset(46, 20)
+VerPill.Position = UDim2.new(0, 124, 0.5, -10)
+VerPill.Text = "V63"
+VerPill.TextColor3 = Theme.Accent
+VerPill.Font = Enum.Font.GothamBold
+VerPill.TextSize = 11
+VerPill.BackgroundColor3 = Theme.AccentSoft
+VerPill.Parent = Topbar
+Instance.new("UICorner", VerPill).CornerRadius = UDim.new(1, 0)
 
 local StatusBadge = Instance.new("TextLabel")
-StatusBadge.Size = UDim2.fromOffset(136, 24); StatusBadge.Position = UDim2.new(0, 168, 0.5, -12)
-StatusBadge.Text = "HOLD SNAP: ON"; StatusBadge.TextColor3 = Theme.Good; StatusBadge.Font = Enum.Font.GothamBold
-StatusBadge.TextSize = 11; StatusBadge.BackgroundColor3 = Color3.fromRGB(24, 46, 38); StatusBadge.Parent = Topbar
+StatusBadge.Size = UDim2.fromOffset(146, 26)
+StatusBadge.Position = UDim2.new(0, 182, 0.5, -13)
+StatusBadge.Text = "HOLD SNAP: ON"
+StatusBadge.TextColor3 = Theme.Good
+StatusBadge.Font = Enum.Font.GothamBold
+StatusBadge.TextSize = 11
+StatusBadge.BackgroundColor3 = Theme.GoodBg
+StatusBadge.Parent = Topbar
 Instance.new("UICorner", StatusBadge).CornerRadius = UDim.new(1, 0)
+local badgeStroke = Instance.new("UIStroke", StatusBadge)
+badgeStroke.Color = Theme.Good
+badgeStroke.Transparency = 0.65
+badgeStroke.Thickness = 1
 
 local function refreshBadge()
 	if Settings.HoldSnap then
 		StatusBadge.Text = "HOLD SNAP: ON"
+		StatusBadge.TextColor3 = Theme.Good
+		StatusBadge.BackgroundColor3 = Theme.GoodBg
+		badgeStroke.Color = Theme.Good
 	elseif Settings.SilentAim then
 		StatusBadge.Text = "SILENT AIM: ON"
+		StatusBadge.TextColor3 = Theme.Accent
+		StatusBadge.BackgroundColor3 = Theme.AccentSoft
+		badgeStroke.Color = Theme.Accent
 	elseif Settings.TeamCheck then
 		StatusBadge.Text = "TEAM CHECK: ON"
+		StatusBadge.TextColor3 = Theme.Warn
+		StatusBadge.BackgroundColor3 = Theme.WarnBg
+		badgeStroke.Color = Theme.Warn
 	else
 		StatusBadge.Text = "FFA MODE"
+		StatusBadge.TextColor3 = Theme.Muted
+		StatusBadge.BackgroundColor3 = Theme.Card
+		badgeStroke.Color = Theme.Stroke
 	end
 end
 
 local MinBtn = Instance.new("TextButton")
-MinBtn.Size = UDim2.fromOffset(32, 32); MinBtn.Position = UDim2.new(1, -46, 0.5, -16); MinBtn.Text = "—"
-MinBtn.TextColor3 = Theme.Text; MinBtn.Font = Enum.Font.GothamBold; MinBtn.TextSize = 16
-MinBtn.BackgroundColor3 = Theme.Card; MinBtn.Parent = Topbar
-Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 8)
+MinBtn.Size = UDim2.fromOffset(34, 34)
+MinBtn.Position = UDim2.new(1, -48, 0.5, -17)
+MinBtn.Text = "—"
+MinBtn.TextColor3 = Theme.Text
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.TextSize = 16
+MinBtn.BackgroundColor3 = Theme.Card
+MinBtn.Parent = Topbar
+Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 9)
+local minStroke = Instance.new("UIStroke", MinBtn)
+minStroke.Color = Theme.Stroke
+minStroke.Transparency = 0.35
 
 local Body = Instance.new("Frame")
-Body.Size = UDim2.new(1, 0, 1, -54); Body.Position = UDim2.new(0, 0, 0, 54); Body.BackgroundTransparency = 1; Body.Parent = Main
+Body.Size = UDim2.new(1, 0, 1, -56)
+Body.Position = UDim2.new(0, 0, 0, 56)
+Body.BackgroundTransparency = 1
+Body.Parent = Main
 
 local Sidebar = Instance.new("Frame")
-Sidebar.Size = UDim2.new(0, 162, 1, -16); Sidebar.Position = UDim2.new(0, 12, 0, 12); Sidebar.BackgroundColor3 = Theme.Panel; Sidebar.Parent = Body
-Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 10)
-local sideLayout = Instance.new("UIListLayout", Sidebar); sideLayout.Padding = UDim.new(0, 6)
-local sidePad = Instance.new("UIPadding", Sidebar); sidePad.PaddingTop = UDim.new(0, 10); sidePad.PaddingLeft = UDim.new(0, 8); sidePad.PaddingRight = UDim.new(0, 8)
+Sidebar.Size = UDim2.new(0, 178, 1, -24)
+Sidebar.Position = UDim2.new(0, 12, 0, 12)
+Sidebar.BackgroundColor3 = Theme.Panel
+Sidebar.Parent = Body
+Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 12)
+local sideStroke = Instance.new("UIStroke", Sidebar)
+sideStroke.Color = Theme.Stroke
+sideStroke.Transparency = 0.45
+
+local sideLayout = Instance.new("UIListLayout", Sidebar)
+sideLayout.Padding = UDim.new(0, 6)
+local sidePad = Instance.new("UIPadding", Sidebar)
+sidePad.PaddingTop = UDim.new(0, 10)
+sidePad.PaddingLeft = UDim.new(0, 8)
+sidePad.PaddingRight = UDim.new(0, 8)
 
 local ContentArea = Instance.new("Frame")
-ContentArea.Size = UDim2.new(1, -194, 1, -16); ContentArea.Position = UDim2.new(0, 184, 0, 12); ContentArea.BackgroundTransparency = 1; ContentArea.Parent = Body
+ContentArea.Size = UDim2.new(1, -214, 1, -24)
+ContentArea.Position = UDim2.new(0, 202, 0, 12)
+ContentArea.BackgroundTransparency = 1
+ContentArea.Parent = Body
+
+-- 右下角輕量提示 Toast
+local Toast = Instance.new("TextLabel")
+Toast.Size = UDim2.fromOffset(220, 32)
+Toast.Position = UDim2.new(1, -234, 1, -46)
+Toast.BackgroundColor3 = Theme.Panel
+Toast.TextColor3 = Theme.Text
+Toast.Font = Enum.Font.GothamMedium
+Toast.TextSize = 12
+Toast.TextTransparency = 1
+Toast.BackgroundTransparency = 1
+Toast.ZIndex = 10
+Toast.Parent = SG
+Instance.new("UICorner", Toast).CornerRadius = UDim.new(0, 8)
+local toastStroke = Instance.new("UIStroke", Toast)
+toastStroke.Color = Theme.Accent
+toastStroke.Transparency = 1
+
+local toastToken = 0
+local function showToast(msg)
+	toastToken += 1
+	local cur = toastToken
+	Toast.Text = msg
+	TweenService:Create(Toast, TweenInfo.new(0.18), { BackgroundTransparency = 0.1, TextTransparency = 0 }):Play()
+	TweenService:Create(toastStroke, TweenInfo.new(0.18), { Transparency = 0.35 }):Play()
+	task.delay(1.5, function()
+		if toastToken == cur then
+			TweenService:Create(Toast, TweenInfo.new(0.25), { BackgroundTransparency = 1, TextTransparency = 1 }):Play()
+			TweenService:Create(toastStroke, TweenInfo.new(0.25), { Transparency = 1 }):Play()
+		end
+	end)
+end
 
 local Tabs = {}
 local function CreateTab(name, isFirst)
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, 0, 0, 40); btn.Text = "   " .. name; btn.Font = Enum.Font.GothamMedium; btn.TextSize = 14
-	btn.TextXAlignment = Enum.TextXAlignment.Left; btn.BackgroundColor3 = isFirst and Theme.AccentSoft or Theme.Panel
-	btn.TextColor3 = isFirst and Theme.Text or Theme.Muted; btn.Parent = Sidebar
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+	btn.Size = UDim2.new(1, 0, 0, 42)
+	btn.Text = "    " .. name
+	btn.Font = isFirst and Enum.Font.GothamBold or Enum.Font.GothamMedium
+	btn.TextSize = 13
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.BackgroundColor3 = isFirst and Theme.AccentSoft or Theme.Panel
+	btn.TextColor3 = isFirst and Theme.Text or Theme.Muted
+	btn.Parent = Sidebar
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
 
 	local indicator = Instance.new("Frame")
-	indicator.Size = UDim2.new(0, 4, 0.6, 0); indicator.Position = UDim2.new(0, 4, 0.2, 0)
-	indicator.BackgroundColor3 = Theme.Accent; indicator.Visible = isFirst; indicator.Parent = btn
+	indicator.Size = UDim2.new(0, 4, 0.58, 0)
+	indicator.Position = UDim2.new(0, 6, 0.21, 0)
+	indicator.BackgroundColor3 = Theme.Accent
+	indicator.Visible = isFirst
+	indicator.Parent = btn
 	Instance.new("UICorner", indicator).CornerRadius = UDim.new(1, 0)
 
 	local page = Instance.new("ScrollingFrame")
-	page.Size = UDim2.new(1, 0, 1, 0); page.BackgroundTransparency = 1; page.ScrollBarThickness = 3
-	page.ScrollBarImageColor3 = Theme.Accent; page.AutomaticCanvasSize = Enum.AutomaticSize.Y; page.CanvasSize = UDim2.new(0, 0, 0, 0)
-	page.Visible = isFirst; page.Parent = ContentArea
-	local layout = Instance.new("UIListLayout", page); layout.Padding = UDim.new(0, 8)
+	page.Size = UDim2.new(1, 0, 1, 0)
+	page.BackgroundTransparency = 1
+	page.ScrollBarThickness = 3
+	page.ScrollBarImageColor3 = Theme.Accent
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.Visible = isFirst
+	page.Parent = ContentArea
+	local layout = Instance.new("UIListLayout", page)
+	layout.Padding = UDim.new(0, 8)
+	local pagePad = Instance.new("UIPadding", page)
+	pagePad.PaddingRight = UDim.new(0, 4)
+
+	btn.MouseEnter:Connect(function()
+		if not page.Visible then
+			TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = Theme.CardHover }):Play()
+		end
+	end)
+	btn.MouseLeave:Connect(function()
+		if not page.Visible then
+			TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = Theme.Panel }):Play()
+		end
+	end)
 
 	btn.MouseButton1Click:Connect(function()
 		for _, t in ipairs(Tabs) do
-			t.Btn.BackgroundColor3 = Theme.Panel; t.Btn.TextColor3 = Theme.Muted; t.Indicator.Visible = false; t.Page.Visible = false
+			t.Btn.BackgroundColor3 = Theme.Panel
+			t.Btn.TextColor3 = Theme.Muted
+			t.Btn.Font = Enum.Font.GothamMedium
+			t.Indicator.Visible = false
+			t.Page.Visible = false
 		end
-		btn.BackgroundColor3 = Theme.AccentSoft; btn.TextColor3 = Theme.Text; indicator.Visible = true; page.Visible = true
+		btn.BackgroundColor3 = Theme.AccentSoft
+		btn.TextColor3 = Theme.Text
+		btn.Font = Enum.Font.GothamBold
+		indicator.Visible = true
+		page.Visible = true
 	end)
 	table.insert(Tabs, { Btn = btn, Indicator = indicator, Page = page })
 	return page
@@ -330,46 +506,71 @@ end
 
 local function CreateToggle(parent, name, desc, key, callback)
 	local frame = Instance.new("Frame")
-	frame.Size = UDim2.new(1, -6, 0, desc and 52 or 44); frame.BackgroundColor3 = Theme.Card; frame.Parent = parent
-	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-	local st = Instance.new("UIStroke", frame); st.Color = Theme.Stroke; st.Thickness = 1
+	frame.Size = UDim2.new(1, -4, 0, desc and 54 or 46)
+	frame.BackgroundColor3 = Theme.Card
+	frame.Parent = parent
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+	local st = Instance.new("UIStroke", frame)
+	st.Color = Theme.Stroke
+	st.Transparency = 0.45
+	st.Thickness = 1
 
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(0.75, 0, 0, 22); lbl.Position = UDim2.new(0, 14, 0, desc and 6 or 11)
-	lbl.Text = name; lbl.TextColor3 = Theme.Text; lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 13
-	lbl.BackgroundTransparency = 1; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Parent = frame
+	lbl.Size = UDim2.new(0.75, 0, 0, 22)
+	lbl.Position = UDim2.new(0, 14, 0, desc and 7 or 12)
+	lbl.Text = name
+	lbl.TextColor3 = Theme.Text
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.TextSize = 13
+	lbl.BackgroundTransparency = 1
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = frame
 
 	if desc then
 		local sub = Instance.new("TextLabel")
-		sub.Size = UDim2.new(0.75, 0, 0, 18); sub.Position = UDim2.new(0, 14, 0, 27)
-		sub.Text = desc; sub.TextColor3 = Theme.Muted; sub.Font = Enum.Font.Gotham; sub.TextSize = 11
-		sub.BackgroundTransparency = 1; sub.TextXAlignment = Enum.TextXAlignment.Left; sub.Parent = frame
+		sub.Size = UDim2.new(0.75, 0, 0, 16)
+		sub.Position = UDim2.new(0, 14, 0, 29)
+		sub.Text = desc
+		sub.TextColor3 = Theme.Muted
+		sub.Font = Enum.Font.Gotham
+		sub.TextSize = 11
+		sub.BackgroundTransparency = 1
+		sub.TextXAlignment = Enum.TextXAlignment.Left
+		sub.Parent = frame
 	end
 
 	local track = Instance.new("TextButton")
-	track.Size = UDim2.fromOffset(48, 24); track.Position = UDim2.new(1, -62, 0.5, -12); track.Text = ""; track.Parent = frame
+	track.Size = UDim2.fromOffset(50, 26)
+	track.Position = UDim2.new(1, -64, 0.5, -13)
+	track.Text = ""
+	track.Parent = frame
 	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.fromOffset(18, 18); knob.BackgroundColor3 = Color3.new(1, 1, 1); knob.Parent = track
+	knob.Size = UDim2.fromOffset(20, 20)
+	knob.BackgroundColor3 = Color3.new(1, 1, 1)
+	knob.Parent = track
 	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
 	local function sync(instant)
 		local on = Settings[key]
-		local goalColor = on and Theme.Accent or Color3.fromRGB(62, 68, 86)
-		local goalPos = on and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+		local goalColor = on and Theme.Accent or Color3.fromRGB(56, 65, 92)
+		local goalPos = on and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10)
 		if instant then
-			track.BackgroundColor3 = goalColor; knob.Position = goalPos
+			track.BackgroundColor3 = goalColor
+			knob.Position = goalPos
 		else
-			TweenService:Create(track, TweenInfo.new(0.14), { BackgroundColor3 = goalColor }):Play()
-			TweenService:Create(knob, TweenInfo.new(0.14), { Position = goalPos }):Play()
+			TweenService:Create(track, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = goalColor }):Play()
+			TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = goalPos }):Play()
 		end
 		refreshBadge()
 	end
 	sync(true)
 
 	track.MouseButton1Click:Connect(function()
-		Settings[key] = not Settings[key]; sync(false)
+		Settings[key] = not Settings[key]
+		sync(false)
+		showToast((Settings[key] and "開啟 " or "關閉 ") .. name)
 		if callback then callback(Settings[key]) end
 	end)
 end
@@ -386,41 +587,78 @@ end)
 
 local function CreateSlider(parent, name, key, min, max, suffix)
 	local frame = Instance.new("Frame")
-	frame.Size = UDim2.new(1, -6, 0, 56); frame.BackgroundColor3 = Theme.Card; frame.Parent = parent
-	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-	local st = Instance.new("UIStroke", frame); st.Color = Theme.Stroke; st.Thickness = 1
+	frame.Size = UDim2.new(1, -4, 0, 58)
+	frame.BackgroundColor3 = Theme.Card
+	frame.Parent = parent
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+	local st = Instance.new("UIStroke", frame)
+	st.Color = Theme.Stroke
+	st.Transparency = 0.45
+	st.Thickness = 1
 
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(0.65, 0, 0, 22); lbl.Position = UDim2.new(0, 14, 0, 6)
-	lbl.Text = name; lbl.TextColor3 = Theme.Text; lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 13
-	lbl.BackgroundTransparency = 1; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Parent = frame
+	lbl.Size = UDim2.new(0.65, 0, 0, 22)
+	lbl.Position = UDim2.new(0, 14, 0, 7)
+	lbl.Text = name
+	lbl.TextColor3 = Theme.Text
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.TextSize = 13
+	lbl.BackgroundTransparency = 1
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = frame
 
 	local val = Instance.new("TextLabel")
-	val.Size = UDim2.new(0, 90, 0, 22); val.Position = UDim2.new(1, -104, 0, 6)
-	val.Text = tostring(Settings[key]) .. (suffix or ""); val.TextColor3 = Theme.Accent; val.Font = Enum.Font.GothamBold
-	val.TextSize = 13; val.BackgroundTransparency = 1; val.TextXAlignment = Enum.TextXAlignment.Right; val.Parent = frame
+	val.Size = UDim2.new(0, 96, 0, 22)
+	val.Position = UDim2.new(1, -110, 0, 7)
+	val.Text = tostring(Settings[key]) .. (suffix or "")
+	val.TextColor3 = Theme.Accent
+	val.Font = Enum.Font.GothamBold
+	val.TextSize = 13
+	val.BackgroundTransparency = 1
+	val.TextXAlignment = Enum.TextXAlignment.Right
+	val.Parent = frame
 
 	local track = Instance.new("Frame")
-	track.Size = UDim2.new(1, -28, 0, 6); track.Position = UDim2.new(0, 14, 1, -16)
-	track.BackgroundColor3 = Color3.fromRGB(45, 50, 66); track.Parent = frame
+	track.Size = UDim2.new(1, -28, 0, 6)
+	track.Position = UDim2.new(0, 14, 1, -17)
+	track.BackgroundColor3 = Color3.fromRGB(40, 48, 72)
+	track.Parent = frame
 	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 
+	local pct0 = math_clamp((Settings[key] - min) / (max - min), 0, 1)
 	local fill = Instance.new("Frame")
-	fill.Size = UDim2.new(math_clamp((Settings[key] - min) / (max - min), 0, 1), 0, 1, 0)
-	fill.BackgroundColor3 = Theme.Accent; fill.Parent = track
+	fill.Size = UDim2.new(pct0, 0, 1, 0)
+	fill.BackgroundColor3 = Theme.Accent
+	fill.Parent = track
 	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
+	local thumb = Instance.new("Frame")
+	thumb.Size = UDim2.fromOffset(14, 14)
+	thumb.AnchorPoint = v2new(0.5, 0.5)
+	thumb.Position = UDim2.new(pct0, 0, 0.5, 0)
+	thumb.BackgroundColor3 = Theme.Text
+	thumb.Parent = track
+	Instance.new("UICorner", thumb).CornerRadius = UDim.new(1, 0)
+	local thumbStroke = Instance.new("UIStroke", thumb)
+	thumbStroke.Color = Theme.Accent
+	thumbStroke.Thickness = 2
+
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, 0, 0, 22); btn.Position = UDim2.new(0, 0, 0.5, -11)
-	btn.BackgroundTransparency = 1; btn.Text = ""; btn.Parent = track
+	btn.Size = UDim2.new(1, 0, 0, 24)
+	btn.Position = UDim2.new(0, 0, 0.5, -12)
+	btn.BackgroundTransparency = 1
+	btn.Text = ""
+	btn.Parent = track
 
 	local function applyX(x)
 		if track.AbsoluteSize.X <= 0 then return end
 		local pct = math_clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
 		fill.Size = UDim2.new(pct, 0, 1, 0)
+		thumb.Position = UDim2.new(pct, 0, 0.5, 0)
 		local raw = min + (max - min) * pct
 		local finalVal = IntegerKeys[key] and math.floor(raw + 0.5) or (math.floor(raw * 100 + 0.5) / 100)
-		Settings[key] = finalVal; val.Text = tostring(finalVal) .. (suffix or "")
+		Settings[key] = finalVal
+		val.Text = tostring(finalVal) .. (suffix or "")
 	end
 
 	btn.MouseButton1Down:Connect(function()
@@ -428,44 +666,6 @@ local function CreateSlider(parent, name, key, min, max, suffix)
 		applyX(UIS:GetMouseLocation().X)
 	end)
 end
-
-local TabLegit = CreateTab("常規 Legit", true)
-CreateToggle(TabLegit, "啟用自瞄 (Aimbot)", "按住右鍵平滑追蹤目標", "Aimbot")
-CreateToggle(TabLegit, "隊伍偵測 (Team Check)", "自動排除隊友", "TeamCheck")
-CreateToggle(TabLegit, "自動開火 (TriggerBot)", "準星對準可見敵人時自動射擊", "TriggerBot")
-CreateSlider(TabLegit, "自動開火延遲", "TriggerDelay", 0.01, 0.25, "s")
-CreateToggle(TabLegit, "顯示 FOV 範圍圈", nil, "ShowFOV")
-CreateToggle(TabLegit, "隔牆不瞄 (Wall Check)", nil, "WallCheck")
-CreateSlider(TabLegit, "自瞄平滑度 (1=最快)", "AimbotSens", 1.0, 10.0)
-CreateToggle(TabLegit, "黏性瞄準 (Sticky Aim)", nil, "StickyAim")
-CreateSlider(TabLegit, "自瞄範圍 (FOV)", "FOV", 50, 800, "px")
-
-local TabRage = CreateTab("暴力 Rage", false)
-CreateToggle(TabRage, "靜默自瞄 (Silent Aim)", "攔截射線與滑鼠命中點", "SilentAim")
-CreateSlider(TabRage, "靜默鎖定節流", "SilentStickTime", 0.02, 0.25, "s")
-CreateToggle(TabRage, "連射持續甩槍 (Hold Snap)", "左鍵按住連射時持續跟隨目標", "HoldSnap")
-CreateSlider(TabRage, "甩槍跟隨強度", "SnapStrength", 0.1, 1.0)
-CreateSlider(TabRage, "甩槍搜尋範圍", "SnapFOV", 80, 800, "px")
-CreateToggle(TabRage, "單發瞬間甩槍 (Snap Aim)", nil, "RageSnap")
-CreateToggle(TabRage, "開鏡自動連發 (Rage Auto Click)", nil, "RageAutoClick")
-CreateToggle(TabRage, "動態物理預判", nil, "UseDynamicPred")
-CreateSlider(TabRage, "子彈速度", "BulletSpeed", 500, 5000)
-
-local TabVisuals = CreateTab("透視 Visuals", false)
-CreateToggle(TabVisuals, "啟用透視 (ESP)", nil, "ESP")
-CreateToggle(TabVisuals, "顯示名稱與距離", nil, "NameESP")
-CreateToggle(TabVisuals, "恆定方框 (Constant Box)", nil, "ConstantBox")
-CreateToggle(TabVisuals, "顯示血條 (Health Bar)", nil, "HealthBar")
-CreateToggle(TabVisuals, "顯示隊友透視 (Team ESP)", nil, "TeamESP")
-
-local TabPlayer = CreateTab("玩家 Player", false)
-CreateToggle(TabPlayer, "飛行模式 (Fly)", "WASD + Space / Ctrl", "Fly")
-CreateSlider(TabPlayer, "飛行速度", "FlySpeed", 20, 300)
-CreateToggle(TabPlayer, "加速模式 (Speed Hack)", nil, "SpeedHack")
-CreateSlider(TabPlayer, "移動速度", "WalkSpeed", 16, 300)
-CreateToggle(TabPlayer, "無限跳躍 (Inf Jump)", nil, "InfJump")
-CreateToggle(TabPlayer, "穿牆模式 (Noclip)", nil, "Noclip", function(state) ToggleNoclip(state) end)
-
 -- 最小化與拖曳
 local minimized = false
 MinBtn.MouseButton1Click:Connect(function()
