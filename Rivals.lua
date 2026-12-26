@@ -1,4 +1,4 @@
--- MUMU PRO (V63 - 連射甩槍 Hold Snap + 靜默瞄準節流強化版 / 修復整理 + 升級版 UI)
+-- MUMU PRO V63 - Stability Patch：連線清理、碰撞／移動狀態還原、相機與快取修正
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -6,6 +6,13 @@ local VIM = game:GetService("VirtualInputManager")
 local TweenService = game:GetService("TweenService")
 local Camera = workspace.CurrentCamera
 local LocalPlayer = Players.LocalPlayer
+
+-- __namecall / __index hook 無法透過普通 Disconnect 卸載。
+-- 若本版本已安裝過 hook，拒絕再次執行，避免 hook 鏈持續疊加。
+if _G.MUMU_HOOKS_INSTALLED then
+    warn("MUMU PRO：偵測到已安裝的舊 hook。請重啟遊戲／執行器後再載入，避免重複掛載。")
+    return
+end
 
 local v2new, v3new = Vector2.new, Vector3.new
 local math_clamp, math_abs, math_huge = math.clamp, math.abs, math.huge
@@ -20,9 +27,42 @@ local function safeDisconnect(conn)
 	end
 end
 
+local function disconnectList(list)
+	if type(list) ~= "table" then return end
+	for _, conn in ipairs(list) do
+		safeDisconnect(conn)
+	end
+end
+
+-- 清除先前版本留下的全域事件連線，避免重複監聽。
+disconnectList(_G.MUMU_CONNECTIONS)
+_G.MUMU_CONNECTIONS = {}
+
+local function trackConnection(signal, callback)
+	local conn = signal:Connect(callback)
+	table.insert(_G.MUMU_CONNECTIONS, conn)
+	return conn
+end
+
 safeDisconnect(_G.MUMU_CONN)
 safeDisconnect(_G.MUMU_DT_CONN)
 safeDisconnect(_G.MUMU_NOCLIP)
+safeDisconnect(_G.MUMU_NOCLIP_ADDED)
+safeDisconnect(_G.MUMU_NOCLIP_CHAR)
+
+-- 僅還原本改進版曾記錄過的碰撞狀態，不再一律強制設為 true。
+if type(_G.MUMU_NOCLIP_ORIGINAL) == "table" then
+	for part, originalValue in pairs(_G.MUMU_NOCLIP_ORIGINAL) do
+		if part and part.Parent then
+			pcall(function() part.CanCollide = originalValue end)
+		end
+	end
+end
+_G.MUMU_NOCLIP_ORIGINAL = setmetatable({}, { __mode = "k" })
+
+trackConnection(workspace:GetPropertyChangedSignal("CurrentCamera"), function()
+	Camera = workspace.CurrentCamera or Camera
+end)
 
 if _G.MUMU_DRAWINGS then
 	for _, d in pairs(_G.MUMU_DRAWINGS) do
@@ -40,7 +80,7 @@ end
 
 _G.MUMU_DRAWINGS = {}
 _G.CurrentDT = 1 / 60
-_G.MUMU_DT_CONN = RunService.RenderStepped:Connect(function(dt)
+_G.MUMU_DT_CONN = trackConnection(RunService.RenderStepped, function(dt)
 	_G.CurrentDT = math_clamp(dt or (1 / 60), 1 / 240, 0.1)
 end)
 
@@ -84,6 +124,7 @@ MUMU_RaycastParams.FilterType = Enum.RaycastFilterType.Exclude
 MUMU_RaycastParams.IgnoreWater = true
 
 local VelocityCache = {}
+local VisCache = {}
 local function isNaN(n)
 	return n ~= n
 end
@@ -101,24 +142,54 @@ local function GetSmoothedVelocity(player, hrp)
 	return calcVel
 end
 
+local function rememberAndDisableCollision(part)
+	if not part:IsA("BasePart") then return end
+	local saved = _G.MUMU_NOCLIP_ORIGINAL
+	if saved[part] == nil then
+		saved[part] = part.CanCollide
+	end
+	part.CanCollide = false
+end
+
+local function restoreNoclipCollision()
+	for part, originalValue in pairs(_G.MUMU_NOCLIP_ORIGINAL) do
+		if part and part.Parent then
+			pcall(function() part.CanCollide = originalValue end)
+		end
+		_G.MUMU_NOCLIP_ORIGINAL[part] = nil
+	end
+end
+
 local function ToggleNoclip(state)
 	safeDisconnect(_G.MUMU_NOCLIP)
+	safeDisconnect(_G.MUMU_NOCLIP_ADDED)
+	safeDisconnect(_G.MUMU_NOCLIP_CHAR)
 	_G.MUMU_NOCLIP = nil
-	local char = LocalPlayer.Character
-	if state then
-		_G.MUMU_NOCLIP = RunService.Stepped:Connect(function()
-			local c = LocalPlayer.Character
-			if c then
-				for _, p in ipairs(c:GetDescendants()) do
-					if p:IsA("BasePart") then p.CanCollide = false end
-				end
+	_G.MUMU_NOCLIP_ADDED = nil
+	_G.MUMU_NOCLIP_CHAR = nil
+
+	if not state then
+		restoreNoclipCollision()
+		return
+	end
+
+	local function attachToCharacter(char)
+		if not char or not Settings.Noclip then return end
+		for _, part in ipairs(char:GetDescendants()) do
+			rememberAndDisableCollision(part)
+		end
+		safeDisconnect(_G.MUMU_NOCLIP_ADDED)
+		_G.MUMU_NOCLIP_ADDED = char.DescendantAdded:Connect(rememberAndDisableCollision)
+	end
+
+	attachToCharacter(LocalPlayer.Character)
+	_G.MUMU_NOCLIP_CHAR = LocalPlayer.CharacterAdded:Connect(function(char)
+		task.defer(function()
+			if Settings.Noclip and LocalPlayer.Character == char then
+				attachToCharacter(char)
 			end
 		end)
-	elseif char then
-		for _, p in ipairs(char:GetDescendants()) do
-			if p:IsA("BasePart") then p.CanCollide = true end
-		end
-	end
+	end)
 end
 
 local function GetPlayerTeamTag(p)
@@ -574,10 +645,10 @@ local function CreateToggle(parent, name, desc, key, callback)
 end
 
 local ActiveSliderUpdater = nil
-UIS.InputEnded:Connect(function(i)
+trackConnection(UIS.InputEnded, function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 then ActiveSliderUpdater = nil end
 end)
-UIS.InputChanged:Connect(function(i)
+trackConnection(UIS.InputChanged, function(i)
 	if ActiveSliderUpdater and i.UserInputType == Enum.UserInputType.MouseMovement then
 		ActiveSliderUpdater(UIS:GetMouseLocation().X)
 	end
@@ -715,22 +786,22 @@ local draggingUI, dragStart, startPos = false, nil, nil
 Topbar.InputBegan:Connect(function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 then draggingUI = true; dragStart = i.Position; startPos = Main.Position end
 end)
-UIS.InputEnded:Connect(function(i)
+trackConnection(UIS.InputEnded, function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 then draggingUI = false end
 end)
-UIS.InputChanged:Connect(function(i)
+trackConnection(UIS.InputChanged, function(i)
 	if draggingUI and i.UserInputType == Enum.UserInputType.MouseMovement and dragStart and startPos then
 		local delta = i.Position - dragStart
 		Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
 	end
 end)
 
-UIS.InputBegan:Connect(function(i, gp)
+trackConnection(UIS.InputBegan, function(i, gp)
 	if not gp and i.KeyCode == Enum.KeyCode.J then Main.Visible = not Main.Visible end
 end)
 
 -- 白名單 (T / 中鍵) 與單發 Snap Aim
-UIS.InputBegan:Connect(function(i, gp)
+trackConnection(UIS.InputBegan, function(i, gp)
 	if not gp and (i.KeyCode == Enum.KeyCode.T or i.UserInputType == Enum.UserInputType.MouseButton3) then
 		local c, md, ctr = nil, Settings.FOV, Camera.ViewportSize / 2
 		for _, p in ipairs(Players:GetPlayers()) do
@@ -757,7 +828,7 @@ UIS.InputBegan:Connect(function(i, gp)
 	end
 end)
 
-UIS.JumpRequest:Connect(function()
+trackConnection(UIS.JumpRequest, function()
 	if Settings.InfJump and LocalPlayer.Character then
 		local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
 		if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
@@ -806,10 +877,21 @@ if hookmetamethod and getnamecallmethod and checkcaller then
 		end
 		return OldIdx(self, k)
 	end)
+	_G.MUMU_HOOKS_INSTALLED = true
 end
 
-Players.PlayerRemoving:Connect(function(plr)
-	VelocityCache[plr] = nil; Whitelisted[plr.UserId] = nil
+trackConnection(Players.PlayerRemoving, function(plr)
+	VelocityCache[plr] = nil
+	VisCache[plr] = nil
+	Whitelisted[plr.UserId] = nil
+	if CurrentStickyPlayer == plr then
+		CurrentStickyPlayer = nil
+		CurrentStickyTarget = nil
+	end
+	if LockedSilentPlayer == plr then
+		LockedSilentPlayer = nil
+		LockedSilentTarget = nil
+	end
 	local d = _G.MUMU_DRAWINGS and _G.MUMU_DRAWINGS[plr]
 	if d then
 		pcall(function()
@@ -843,12 +925,46 @@ local KeyMap = {
 	[Enum.KeyCode.A] = { "L", -1 }, [Enum.KeyCode.D] = { "R", 1 },
 	[Enum.KeyCode.Space] = { "UP", 1 }, [Enum.KeyCode.LeftControl] = { "DOWN", -1 },
 }
-UIS.InputBegan:Connect(function(i, gp) if not gp and KeyMap[i.KeyCode] then CONTROL[KeyMap[i.KeyCode][1]] = KeyMap[i.KeyCode][2] end end)
-UIS.InputEnded:Connect(function(i) if KeyMap[i.KeyCode] then CONTROL[KeyMap[i.KeyCode][1]] = 0 end end)
+trackConnection(UIS.InputBegan, function(i, gp) if not gp and KeyMap[i.KeyCode] then CONTROL[KeyMap[i.KeyCode][1]] = KeyMap[i.KeyCode][2] end end)
+trackConnection(UIS.InputEnded, function(i) if KeyMap[i.KeyCode] then CONTROL[KeyMap[i.KeyCode][1]] = 0 end end)
+trackConnection(UIS.WindowFocusReleased, function()
+	for key in pairs(CONTROL) do CONTROL[key] = 0 end
+	ActiveSliderUpdater = nil
+end)
 
-local VisCache = {}
 local lastVisSweep = 0
 local wasFlying = false
+local flyingHumanoid = nil
+local previousPlatformStand = nil
+
+local speedHumanoid = nil
+local originalWalkSpeed = nil
+local speedHackActive = false
+
+local function ApplySpeedHack(humanoid, enabled)
+	if speedHumanoid ~= humanoid then
+		if speedHackActive and speedHumanoid and speedHumanoid.Parent then
+			pcall(function() speedHumanoid.WalkSpeed = originalWalkSpeed end)
+		end
+		speedHumanoid = humanoid
+		originalWalkSpeed = nil
+		speedHackActive = false
+	end
+
+	if not humanoid then return end
+
+	if enabled then
+		if not speedHackActive then
+			originalWalkSpeed = humanoid.WalkSpeed
+			speedHackActive = true
+		end
+		humanoid.WalkSpeed = Settings.WalkSpeed
+	elseif speedHackActive then
+		humanoid.WalkSpeed = originalWalkSpeed
+		originalWalkSpeed = nil
+		speedHackActive = false
+	end
+end
 
 local function HideDrawing(d)
 	d.Box.Visible = false; d.HealthBg.Visible = false; d.HealthBar.Visible = false
@@ -868,7 +984,9 @@ local function CheckTriggerTarget(myPos)
 	return GetHealth(model) > 0
 end
 
-_G.MUMU_CONN = RunService.RenderStepped:Connect(function(dt)
+_G.MUMU_CONN = trackConnection(RunService.RenderStepped, function(dt)
+	Camera = workspace.CurrentCamera or Camera
+	if not Camera then return end
 	local screenCenter = Camera.ViewportSize / 2
 	if _G.MUMU_FOV_CIRCLE then
 		_G.MUMU_FOV_CIRCLE.Position = screenCenter
@@ -882,7 +1000,14 @@ _G.MUMU_CONN = RunService.RenderStepped:Connect(function(dt)
 
 	if lpChar and lpHrp then
 		if Settings.Fly then
-			wasFlying = true
+			if not wasFlying or flyingHumanoid ~= lpHum then
+				if flyingHumanoid and flyingHumanoid.Parent then
+					flyingHumanoid.PlatformStand = previousPlatformStand == true
+				end
+				flyingHumanoid = lpHum
+				previousPlatformStand = lpHum and lpHum.PlatformStand or false
+				wasFlying = true
+			end
 			local gyro = lpHrp:FindFirstChild("MUMU_GYRO") or Instance.new("BodyGyro")
 			gyro.Name = "MUMU_GYRO"; gyro.P = 9e4; gyro.MaxTorque = v3new(9e9, 9e9, 9e9); gyro.Parent = lpHrp; gyro.CFrame = Camera.CFrame
 			local vel = lpHrp:FindFirstChild("MUMU_VELOCITY") or Instance.new("BodyVelocity")
@@ -895,14 +1020,20 @@ _G.MUMU_CONN = RunService.RenderStepped:Connect(function(dt)
 		else
 			local gyro = lpHrp:FindFirstChild("MUMU_GYRO"); local vel = lpHrp:FindFirstChild("MUMU_VELOCITY")
 			if gyro then gyro:Destroy() end; if vel then vel:Destroy() end
-			if wasFlying and lpHum then
+			if wasFlying then
+				if flyingHumanoid and flyingHumanoid.Parent then
+					flyingHumanoid.PlatformStand = previousPlatformStand == true
+					if not previousPlatformStand then
+						pcall(function() flyingHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+					end
+				end
 				wasFlying = false
-				lpHum.PlatformStand = false
-				pcall(function() lpHum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+				flyingHumanoid = nil
+				previousPlatformStand = nil
 			end
 		end
-		if Settings.SpeedHack and lpHum then lpHum.WalkSpeed = Settings.WalkSpeed end
 	end
+	ApplySpeedHack(lpHum, Settings.SpeedHack)
 
 	local myPos = Camera.CFrame.Position
 	local isRC = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
@@ -1064,3 +1195,4 @@ _G.MUMU_CONN = RunService.RenderStepped:Connect(function(dt)
 		FireWeapon(); lastFire = now
 	end
 end)
+
