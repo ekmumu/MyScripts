@@ -1229,3 +1229,4 @@ _G.MUMU_CONN = trackConnection(RunService.RenderStepped, function(dt)
 		FireWeapon(); lastFire = now
 	end
 end)
+warn("MUMU_LOADED")
