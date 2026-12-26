@@ -307,9 +307,43 @@ local function FindBestSnapTarget(myPos, screenCenter)
 	return bestPlayer, bestChar
 end
 
+-- ===== UI 父容器：安全取得，避免 gethui 在部分環境中呼叫失敗 =====
+local function ResolveGuiParent()
+    -- 某些執行環境提供 gethui，但其內部實作可能失效；用 pcall 隔離。
+    local gethuiFn = gethui
+    if type(gethuiFn) == "function" then
+        local ok, gui = pcall(gethuiFn)
+        if ok and typeof(gui) == "Instance" then
+            return gui
+        end
+        warn("MUMU PRO：gethui 無法使用，改用 PlayerGui。")
+    end
+
+    -- PlayerGui 是 Roblox 玩家介面的標準容器。
+    local ok, playerGui = pcall(function()
+        return LocalPlayer:WaitForChild("PlayerGui", 5)
+    end)
+    if ok and playerGui and typeof(playerGui) == "Instance" then
+        return playerGui
+    end
+
+    -- 最後才嘗試 CoreGui；若權限不允許，讓錯誤訊息指出初始化階段。
+    local coreOk, coreGui = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+    if coreOk and coreGui and typeof(coreGui) == "Instance" then
+        return coreGui
+    end
+
+    error("MUMU PRO：找不到可用的 UI 容器（gethui、PlayerGui、CoreGui 均不可用）。")
+end
+
 -- ===== 升級版 UI 生成 =====
-local SafeGui = (gethui and gethui()) or game:GetService("CoreGui")
-if SafeGui:FindFirstChild("MUMU_UI") then SafeGui.MUMU_UI:Destroy() end
+local SafeGui = ResolveGuiParent()
+local oldGui = SafeGui:FindFirstChild("MUMU_UI")
+if oldGui then
+    pcall(function() oldGui:Destroy() end)
+end
 
 local Theme = {
 	Bg = Color3.fromRGB(11, 14, 22),
@@ -1195,4 +1229,3 @@ _G.MUMU_CONN = trackConnection(RunService.RenderStepped, function(dt)
 		FireWeapon(); lastFire = now
 	end
 end)
-
