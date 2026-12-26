@@ -1,8 +1,9 @@
--- MUMU PRO (V61 - 穩定與結構整理版，已移除 Webhook)
+-- MUMU PRO (V62 - 強化隊伍偵測 / TriggerBot / 現代化 UI)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local VIM = game:GetService("VirtualInputManager")
+local TweenService = game:GetService("TweenService")
 local Camera = workspace.CurrentCamera
 local LocalPlayer = Players.LocalPlayer
 
@@ -21,6 +22,7 @@ if _G.MUMU_DRAWINGS then
             d.Box:Remove()
             d.HealthBg:Remove()
             d.HealthBar:Remove()
+            if d.NameTag then d.NameTag:Remove() end
         end)
     end
 end
@@ -35,24 +37,27 @@ end)
 local DrawingOK = (typeof(Drawing) == "table" or typeof(Drawing) == "userdata") and (Drawing.new ~= nil)
 if DrawingOK then
     _G.MUMU_FOV_CIRCLE = Drawing.new("Circle")
-    _G.MUMU_FOV_CIRCLE.Color = Color3.fromRGB(255, 255, 255)
-    _G.MUMU_FOV_CIRCLE.Thickness = 1
+    _G.MUMU_FOV_CIRCLE.Color = Color3.fromRGB(124, 156, 255)
+    _G.MUMU_FOV_CIRCLE.Thickness = 1.4
     _G.MUMU_FOV_CIRCLE.Filled = false
-    _G.MUMU_FOV_CIRCLE.Transparency = 0.5
+    _G.MUMU_FOV_CIRCLE.Transparency = 0.65
     _G.MUMU_FOV_CIRCLE.Visible = false
 end
 
 local Whitelisted = {}
 local Settings = {
-    ESP = true, TeamESP = true, ConstantBox = true, HealthBar = true,
-    Aimbot = false, WallCheck = true, TriggerBot = false, AimbotSens = 2.0, FOV = 250, StickyAim = true, ShowFOV = true,
+    ESP = true, TeamESP = false, ConstantBox = false, HealthBar = true, NameESP = true,
+    Aimbot = false, WallCheck = true, TriggerBot = false, TriggerDelay = 0.04,
+    AimbotSens = 2.0, FOV = 220, StickyAim = true, ShowFOV = true,
     SilentAim = false, RageAutoClick = false, UseDynamicPred = true, BulletSpeed = 3500, RageSnap = false,
+    TeamCheck = true, TeamMode = "Auto", -- Auto / Team / Color / Attr
     Fly = false, FlySpeed = 100, Noclip = false, InfJump = false, SpeedHack = false, WalkSpeed = 100,
-    PingComp = 0.05, StaticPred = 0.12, MaxDistance = 500
+    PingComp = 0.05, StaticPred = 0.12, MaxDistance = 600
 }
 local IntegerKeys = { FOV = true, BulletSpeed = true, FlySpeed = true, WalkSpeed = true }
 
 local CurrentStickyTarget = nil
+local CurrentStickyPlayer = nil
 local StickyGraceUntil = 0
 _G.SilentTarget = nil
 _G.SilentTargetPos = nil
@@ -61,7 +66,7 @@ local MUMU_RaycastParams = RaycastParams.new()
 MUMU_RaycastParams.FilterType = Enum.RaycastFilterType.Exclude
 MUMU_RaycastParams.IgnoreWater = true
 
--- 位置差分快取（比單純讀 Velocity 穩一點）
+-- 位置差分快取
 local VelocityCache = {}
 local function GetSmoothedVelocity(player, hrp)
     local now = os.clock()
@@ -78,36 +83,56 @@ end
 
 local function ToggleNoclip(state)
     if _G.MUMU_NOCLIP then _G.MUMU_NOCLIP:Disconnect(); _G.MUMU_NOCLIP = nil end
+    local char = LocalPlayer.Character
     if state then
         _G.MUMU_NOCLIP = RunService.Stepped:Connect(function()
-            local char = LocalPlayer.Character
-            if char then
-                for _, p in ipairs(char:GetDescendants()) do
+            local c = LocalPlayer.Character
+            if c then
+                for _, p in ipairs(c:GetDescendants()) do
                     if p:IsA("BasePart") then p.CanCollide = false end
                 end
             end
         end)
-    else
-        local char = LocalPlayer.Character
-        if char then
-            for _, p in ipairs(char:GetDescendants()) do
-                if p:IsA("BasePart") then p.CanCollide = true end
-            end
+    elseif char then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = true end
         end
     end
 end
 
+-- 多層隊伍偵測（Team / TeamColor / ClientData / Attribute）
+local function GetPlayerTeamTag(p)
+    local mode = Settings.TeamMode
+    if (mode == "Auto" or mode == "Team") and p.Team then
+        return "T:" .. tostring(p.Team.Name)
+    end
+    if (mode == "Auto" or mode == "Color") and not p.Neutral and p.TeamColor then
+        return "C:" .. tostring(p.TeamColor.Name)
+    end
+    if mode == "Auto" or mode == "Attr" then
+        local attr = p:GetAttribute("Team") or p:GetAttribute("TeamId") or p:GetAttribute("Faction")
+        if attr ~= nil then return "A:" .. tostring(attr) end
+        local lpData = p:FindFirstChild("ClientData")
+        local teamVal = lpData and lpData:FindFirstChild("Team")
+        if teamVal and teamVal:IsA("ValueBase") then return "D:" .. tostring(teamVal.Value) end
+    end
+    return nil
+end
+
 local function IsTeammate(p)
     if p == LocalPlayer or Whitelisted[p.UserId] then return true end
-    if not Settings.TeamESP then return false end
-    if LocalPlayer.Team and p.Team and LocalPlayer.Team == p.Team then return true end
-    local lpData = LocalPlayer:FindFirstChild("ClientData")
-    local pData = p:FindFirstChild("ClientData")
-    if lpData and pData then
-        local lpTeam = lpData:FindFirstChild("Team")
-        local pTeam = pData:FindFirstChild("Team")
-        if lpTeam and pTeam and lpTeam.Value == pTeam.Value then return true end
+    if not Settings.TeamCheck then return false end
+
+    if LocalPlayer.Team and p.Team then
+        return LocalPlayer.Team == p.Team
     end
+    if not LocalPlayer.Neutral and not p.Neutral and LocalPlayer.TeamColor and p.TeamColor then
+        if LocalPlayer.TeamColor == p.TeamColor then return true end
+    end
+
+    local lpTag = GetPlayerTeamTag(LocalPlayer)
+    local pTag = GetPlayerTeamTag(p)
+    if lpTag and pTag and lpTag == pTag then return true end
     return false
 end
 
@@ -132,158 +157,256 @@ local function GetPred(player, tChar)
     if not head or not hrp then return nil end
 
     local hp = head.Position
-    local vel = GetSmoothedVelocity(player, hrp)
-    local safeVel = v3new(vel.X, vel.Y * 0.3, vel.Z)
-    local mp = Camera.CFrame.Position
-    local dist = (hp - mp).Magnitude
+    local vel = player and GetSmoothedVelocity(player, hrp) or (hrp.AssemblyLinearVelocity or v3new())
+    local safeVel = v3new(vel.X, vel.Y * 0.25, vel.Z)
+    local dist = (hp - Camera.CFrame.Position).Magnitude
 
     local pred
     if Settings.UseDynamicPred then
         local t = (dist / math.max(Settings.BulletSpeed, 1)) + Settings.PingComp + _G.CurrentDT
-        pred = hp + (safeVel * math_clamp(t, 0, 0.5))
+        pred = hp + (safeVel * math_clamp(t, 0, 0.45))
     else
         pred = hp + (safeVel * Settings.StaticPred)
     end
-    -- 限制單次預判偏移，避免傳送/瞬移時拉飛
     local offset = pred - hp
-    if offset.Magnitude > 35 then
-        pred = hp + offset.Unit * 35
+    if offset.Magnitude > 30 then
+        pred = hp + offset.Unit * 30
     end
     return pred
 end
 
-local function IsVisible(targetPos)
+local function IsVisible(targetPos, targetChar)
     if not Settings.WallCheck then return true end
     local char = LocalPlayer.Character
-    if not char or not char:FindFirstChild("Head") then return true end
-    MUMU_RaycastParams.FilterDescendantsInstances = { char, Camera }
+    if not char then return true end
+    local filter = { char, Camera }
+    if targetChar then table.insert(filter, targetChar) end
+    MUMU_RaycastParams.FilterDescendantsInstances = filter
     local origin = Camera.CFrame.Position
     local dir = targetPos - origin
     if dir.Magnitude <= 1e-3 then return true end
-    return not workspace:Raycast(origin, dir, MUMU_RaycastParams)
+    local hit = workspace:Raycast(origin, dir, MUMU_RaycastParams)
+    return hit == nil
 end
 
--- UI 生成
+-- 現代化 UI（玻璃暗色系 + 頂部列 + 最小化 + 分頁指示條）
 local SafeGui = (gethui and gethui()) or game:GetService("CoreGui")
 if SafeGui:FindFirstChild("MUMU_UI") then SafeGui.MUMU_UI:Destroy() end
+
+local Theme = {
+    Bg = Color3.fromRGB(14, 16, 22),
+    Panel = Color3.fromRGB(22, 25, 34),
+    Card = Color3.fromRGB(28, 32, 43),
+    Stroke = Color3.fromRGB(44, 50, 68),
+    Accent = Color3.fromRGB(116, 148, 255),
+    AccentSoft = Color3.fromRGB(46, 58, 96),
+    Text = Color3.fromRGB(238, 241, 250),
+    Muted = Color3.fromRGB(145, 154, 178),
+    Good = Color3.fromRGB(76, 217, 130),
+    Danger = Color3.fromRGB(255, 92, 108),
+}
 
 local SG = Instance.new("ScreenGui")
 SG.Name = "MUMU_UI"
 SG.ResetOnSpawn = false
+SG.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 SG.Parent = SafeGui
 
 local Main = Instance.new("Frame")
-Main.Size = UDim2.fromOffset(580, 420)
+Main.Size = UDim2.fromOffset(640, 450)
 Main.Position = UDim2.fromScale(0.5, 0.5)
 Main.AnchorPoint = v2new(0.5, 0.5)
-Main.BackgroundColor3 = Color3.fromRGB(17, 18, 20)
+Main.BackgroundColor3 = Theme.Bg
+Main.ClipsDescendants = true
 Main.Parent = SG
-Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 8)
-local stroke = Instance.new("UIStroke", Main)
-stroke.Color = Color3.fromRGB(26, 29, 37)
-stroke.Thickness = 1.5
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
+local mainStroke = Instance.new("UIStroke", Main)
+mainStroke.Color = Theme.Stroke
+mainStroke.Thickness = 1.2
+
+-- Topbar
+local Topbar = Instance.new("Frame")
+Topbar.Size = UDim2.new(1, 0, 0, 54)
+Topbar.BackgroundColor3 = Theme.Panel
+Topbar.BorderSizePixel = 0
+Topbar.Parent = Main
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, 0, 0, 50)
-Title.Position = UDim2.new(0, 20, 0, 0)
-Title.Text = "MUMU PRO (V61)"
-Title.TextColor3 = Color3.new(1, 1, 1)
-Title.FontFace = Font.new("rbxasset://fonts/families/Nunito.json", Enum.FontWeight.Bold)
-Title.TextSize = 22
+Title.Size = UDim2.new(0, 240, 1, 0)
+Title.Position = UDim2.new(0, 18, 0, 0)
+Title.Text = "MUMU PRO  V62"
+Title.TextColor3 = Theme.Text
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 18
 Title.BackgroundTransparency = 1
 Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.Parent = Main
+Title.Parent = Topbar
+
+local StatusBadge = Instance.new("TextLabel")
+StatusBadge.Size = UDim2.fromOffset(118, 24)
+StatusBadge.Position = UDim2.new(0, 168, 0.5, -12)
+StatusBadge.Text = "TEAM CHECK: ON"
+StatusBadge.TextColor3 = Theme.Good
+StatusBadge.Font = Enum.Font.GothamBold
+StatusBadge.TextSize = 11
+StatusBadge.BackgroundColor3 = Color3.fromRGB(24, 46, 38)
+StatusBadge.Parent = Topbar
+Instance.new("UICorner", StatusBadge).CornerRadius = UDim.new(1, 0)
+
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.fromOffset(32, 32)
+MinBtn.Position = UDim2.new(1, -46, 0.5, -16)
+MinBtn.Text = "—"
+MinBtn.TextColor3 = Theme.Text
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.TextSize = 16
+MinBtn.BackgroundColor3 = Theme.Card
+MinBtn.Parent = Topbar
+Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 8)
+
+local Body = Instance.new("Frame")
+Body.Size = UDim2.new(1, 0, 1, -54)
+Body.Position = UDim2.new(0, 0, 0, 54)
+Body.BackgroundTransparency = 1
+Body.Parent = Main
 
 local Sidebar = Instance.new("Frame")
-Sidebar.Size = UDim2.new(0, 140, 1, -60)
-Sidebar.Position = UDim2.new(0, 10, 0, 50)
-Sidebar.BackgroundTransparency = 1
-Sidebar.Parent = Main
-Instance.new("UIListLayout", Sidebar).Padding = UDim.new(0, 6)
+Sidebar.Size = UDim2.new(0, 162, 1, -16)
+Sidebar.Position = UDim2.new(0, 12, 0, 12)
+Sidebar.BackgroundColor3 = Theme.Panel
+Sidebar.Parent = Body
+Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 10)
+local sideLayout = Instance.new("UIListLayout", Sidebar)
+sideLayout.Padding = UDim.new(0, 6)
+local sidePad = Instance.new("UIPadding", Sidebar)
+sidePad.PaddingTop = UDim.new(0, 10); sidePad.PaddingLeft = UDim.new(0, 8); sidePad.PaddingRight = UDim.new(0, 8)
 
 local ContentArea = Instance.new("Frame")
-ContentArea.Size = UDim2.new(1, -160, 1, -60)
-ContentArea.Position = UDim2.new(0, 150, 0, 50)
+ContentArea.Size = UDim2.new(1, -194, 1, -16)
+ContentArea.Position = UDim2.new(0, 184, 0, 12)
 ContentArea.BackgroundTransparency = 1
-ContentArea.Parent = Main
+ContentArea.Parent = Body
 
 local Tabs = {}
 local function CreateTab(name, isFirst)
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, 0, 0, 36)
-    btn.Text = "  " .. name
-    btn.FontFace = Font.new("rbxasset://fonts/families/Nunito.json", Enum.FontWeight.SemiBold)
-    btn.TextSize = 15
-    btn.TextColor3 = Color3.new(1, 1, 1)
+    btn.Size = UDim2.new(1, 0, 0, 40)
+    btn.Text = "   " .. name
+    btn.Font = Enum.Font.GothamMedium
+    btn.TextSize = 14
     btn.TextXAlignment = Enum.TextXAlignment.Left
+    btn.BackgroundColor3 = isFirst and Theme.AccentSoft or Theme.Panel
+    btn.TextColor3 = isFirst and Theme.Text or Theme.Muted
     btn.Parent = Sidebar
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+    local indicator = Instance.new("Frame")
+    indicator.Size = UDim2.new(0, 4, 0.6, 0)
+    indicator.Position = UDim2.new(0, 4, 0.2, 0)
+    indicator.BackgroundColor3 = Theme.Accent
+    indicator.Visible = isFirst
+    indicator.Parent = btn
+    Instance.new("UICorner", indicator).CornerRadius = UDim.new(1, 0)
 
     local page = Instance.new("ScrollingFrame")
-    page.Size = UDim2.new(1, -10, 1, 0)
+    page.Size = UDim2.new(1, 0, 1, 0)
     page.BackgroundTransparency = 1
-    page.ScrollBarThickness = 2
+    page.ScrollBarThickness = 3
+    page.ScrollBarImageColor3 = Theme.Accent
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
     page.Visible = isFirst
-    page.CanvasSize = UDim2.new(0, 0, 1.5, 0)
     page.Parent = ContentArea
-    Instance.new("UIListLayout", page).Padding = UDim.new(0, 8)
+    local layout = Instance.new("UIListLayout", page)
+    layout.Padding = UDim.new(0, 8)
 
-    btn.BackgroundColor3 = isFirst and Color3.fromRGB(30, 32, 38) or Color3.fromRGB(17, 18, 20)
     btn.MouseButton1Click:Connect(function()
         for _, t in ipairs(Tabs) do
-            t.Btn.BackgroundColor3 = Color3.fromRGB(17, 18, 20)
+            t.Btn.BackgroundColor3 = Theme.Panel
+            t.Btn.TextColor3 = Theme.Muted
+            t.Indicator.Visible = false
             t.Page.Visible = false
         end
-        btn.BackgroundColor3 = Color3.fromRGB(30, 32, 38)
+        btn.BackgroundColor3 = Theme.AccentSoft
+        btn.TextColor3 = Theme.Text
+        indicator.Visible = true
         page.Visible = true
     end)
-    table.insert(Tabs, { Btn = btn, Page = page })
+    table.insert(Tabs, { Btn = btn, Indicator = indicator, Page = page })
     return page
 end
 
-local function CreateToggle(parent, name, key, callback)
+local function CreateToggle(parent, name, desc, key, callback)
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, -10, 0, 42)
-    frame.BackgroundColor3 = Color3.fromRGB(24, 25, 29)
+    frame.Size = UDim2.new(1, -6, 0, desc and 52 or 44)
+    frame.BackgroundColor3 = Theme.Card
     frame.Parent = parent
-    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
-    Instance.new("UIStroke", frame).Color = Color3.fromRGB(35, 37, 43)
+    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+    local st = Instance.new("UIStroke", frame); st.Color = Theme.Stroke; st.Thickness = 1
 
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(0.8, 0, 1, 0)
-    lbl.Position = UDim2.new(0, 15, 0, 0)
+    lbl.Size = UDim2.new(0.75, 0, 0, 22)
+    lbl.Position = UDim2.new(0, 14, 0, desc and 6 or 11)
     lbl.Text = name
-    lbl.TextColor3 = Color3.new(1, 1, 1)
-    lbl.FontFace = Font.new("rbxasset://fonts/families/Nunito.json")
-    lbl.TextSize = 14
+    lbl.TextColor3 = Theme.Text
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextSize = 13
     lbl.BackgroundTransparency = 1
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Parent = frame
 
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 44, 0, 22)
-    btn.Position = UDim2.new(1, -60, 0.5, -11)
-    btn.Text = ""
-    btn.Parent = frame
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-
-    local function update()
-        btn.BackgroundColor3 = Settings[key] and Color3.fromRGB(140, 155, 208) or Color3.fromRGB(60, 60, 65)
+    if desc then
+        local sub = Instance.new("TextLabel")
+        sub.Size = UDim2.new(0.75, 0, 0, 18)
+        sub.Position = UDim2.new(0, 14, 0, 27)
+        sub.Text = desc
+        sub.TextColor3 = Theme.Muted
+        sub.Font = Enum.Font.Gotham
+        sub.TextSize = 11
+        sub.BackgroundTransparency = 1
+        sub.TextXAlignment = Enum.TextXAlignment.Left
+        sub.Parent = frame
     end
-    update()
-    btn.MouseButton1Click:Connect(function()
+
+    local track = Instance.new("TextButton")
+    track.Size = UDim2.fromOffset(48, 24)
+    track.Position = UDim2.new(1, -62, 0.5, -12)
+    track.Text = ""
+    track.Parent = frame
+    Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(18, 18)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.Parent = track
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local function sync(instant)
+        local on = Settings[key]
+        local goalColor = on and Theme.Accent or Color3.fromRGB(62, 68, 86)
+        local goalPos = on and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+        if instant then
+            track.BackgroundColor3 = goalColor
+            knob.Position = goalPos
+        else
+            TweenService:Create(track, TweenInfo.new(0.14), { BackgroundColor3 = goalColor }):Play()
+            TweenService:Create(knob, TweenInfo.new(0.14), { Position = goalPos }):Play()
+        end
+        StatusBadge.Text = Settings.TeamCheck and "TEAM CHECK: ON" or "FFA / NO TEAM"
+        StatusBadge.TextColor3 = Settings.TeamCheck and Theme.Good or Theme.Muted
+    end
+    sync(true)
+
+    track.MouseButton1Click:Connect(function()
         Settings[key] = not Settings[key]
-        update()
+        sync(false)
         if callback then callback(Settings[key]) end
     end)
 end
 
--- 單一全域滑桿拖曳管理
 local ActiveSliderUpdater = nil
 UIS.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1 then
-        ActiveSliderUpdater = nil
-    end
+    if i.UserInputType == Enum.UserInputType.MouseButton1 then ActiveSliderUpdater = nil end
 end)
 UIS.InputChanged:Connect(function(i)
     if ActiveSliderUpdater and i.UserInputType == Enum.UserInputType.MouseMovement then
@@ -291,52 +414,52 @@ UIS.InputChanged:Connect(function(i)
     end
 end)
 
-local function CreateSlider(parent, name, key, min, max)
+local function CreateSlider(parent, name, key, min, max, suffix)
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, -10, 0, 50)
-    frame.BackgroundColor3 = Color3.fromRGB(24, 25, 29)
+    frame.Size = UDim2.new(1, -6, 0, 56)
+    frame.BackgroundColor3 = Theme.Card
     frame.Parent = parent
-    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
-    Instance.new("UIStroke", frame).Color = Color3.fromRGB(35, 37, 43)
+    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+    local st = Instance.new("UIStroke", frame); st.Color = Theme.Stroke; st.Thickness = 1
 
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(0.65, 0, 0.5, 0)
-    lbl.Position = UDim2.new(0, 15, 0, 5)
+    lbl.Size = UDim2.new(0.65, 0, 0, 22)
+    lbl.Position = UDim2.new(0, 14, 0, 6)
     lbl.Text = name
-    lbl.TextColor3 = Color3.new(1, 1, 1)
-    lbl.FontFace = Font.new("rbxasset://fonts/families/Nunito.json")
+    lbl.TextColor3 = Theme.Text
+    lbl.Font = Enum.Font.GothamMedium
     lbl.TextSize = 13
     lbl.BackgroundTransparency = 1
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Parent = frame
 
     local val = Instance.new("TextLabel")
-    val.Size = UDim2.new(0, 60, 0.5, 0)
-    val.Position = UDim2.new(1, -75, 0, 5)
-    val.Text = tostring(Settings[key])
-    val.TextColor3 = Color3.fromRGB(140, 155, 208)
-    val.FontFace = Font.new("rbxasset://fonts/families/Nunito.json", Enum.FontWeight.Bold)
+    val.Size = UDim2.new(0, 90, 0, 22)
+    val.Position = UDim2.new(1, -104, 0, 6)
+    val.Text = tostring(Settings[key]) .. (suffix or "")
+    val.TextColor3 = Theme.Accent
+    val.Font = Enum.Font.GothamBold
     val.TextSize = 13
     val.BackgroundTransparency = 1
     val.TextXAlignment = Enum.TextXAlignment.Right
     val.Parent = frame
 
     local track = Instance.new("Frame")
-    track.Size = UDim2.new(1, -30, 0, 6)
-    track.Position = UDim2.new(0, 15, 1, -15)
-    track.BackgroundColor3 = Color3.fromRGB(40, 42, 48)
+    track.Size = UDim2.new(1, -28, 0, 6)
+    track.Position = UDim2.new(0, 14, 1, -16)
+    track.BackgroundColor3 = Color3.fromRGB(45, 50, 66)
     track.Parent = frame
     Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 
     local fill = Instance.new("Frame")
     fill.Size = UDim2.new(math_clamp((Settings[key] - min) / (max - min), 0, 1), 0, 1, 0)
-    fill.BackgroundColor3 = Color3.fromRGB(140, 155, 208)
+    fill.BackgroundColor3 = Theme.Accent
     fill.Parent = track
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, 0, 0, 20)
-    btn.Position = UDim2.new(0, 0, 0.5, -10)
+    btn.Size = UDim2.new(1, 0, 0, 22)
+    btn.Position = UDim2.new(0, 0, 0.5, -11)
     btn.BackgroundTransparency = 1
     btn.Text = ""
     btn.Parent = track
@@ -346,9 +469,9 @@ local function CreateSlider(parent, name, key, min, max)
         local pct = math_clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
         fill.Size = UDim2.new(pct, 0, 1, 0)
         local raw = min + (max - min) * pct
-        local finalVal = IntegerKeys[key] and math.floor(raw + 0.5) or (math.floor(raw * 10 + 0.5) / 10)
+        local finalVal = IntegerKeys[key] and math.floor(raw + 0.5) or (math.floor(raw * 100 + 0.5) / 100)
         Settings[key] = finalVal
-        val.Text = tostring(finalVal)
+        val.Text = tostring(finalVal) .. (suffix or "")
     end
 
     btn.MouseButton1Down:Connect(function(i)
@@ -357,48 +480,58 @@ local function CreateSlider(parent, name, key, min, max)
     end)
 end
 
-local TabLegit = CreateTab("常規 (Legit)", true)
-CreateToggle(TabLegit, "啟用自瞄 (Enable)", "Aimbot")
-CreateToggle(TabLegit, "顯示 FOV 範圍圈", "ShowFOV")
-CreateToggle(TabLegit, "隔牆不瞄 (Wall Check)", "WallCheck")
-CreateSlider(TabLegit, "自瞄平滑度 (1.0=較快)", "AimbotSens", 1.0, 10.0)
-CreateToggle(TabLegit, "啟用黏性瞄準 (Sticky Aim)", "StickyAim")
-CreateSlider(TabLegit, "自瞄範圍 (FOV)", "FOV", 50, 800)
+local TabLegit = CreateTab("常規 Legit", true)
+CreateToggle(TabLegit, "啟用自瞄 (Aimbot)", "按住右鍵平滑追蹤目標", "Aimbot")
+CreateToggle(TabLegit, "隊伍偵測 (Team Check)", "自動排除隊友（Team / Color / Attr）", "TeamCheck")
+CreateToggle(TabLegit, "自動開火 (TriggerBot)", "準星對準可見敵人時自動射擊", "TriggerBot")
+CreateSlider(TabLegit, "自動開火延遲", "TriggerDelay", 0.01, 0.25, "s")
+CreateToggle(TabLegit, "顯示 FOV 範圍圈", nil, "ShowFOV")
+CreateToggle(TabLegit, "隔牆不瞄 (Wall Check)", nil, "WallCheck")
+CreateSlider(TabLegit, "自瞄平滑度 (1=最快)", "AimbotSens", 1.0, 10.0)
+CreateToggle(TabLegit, "黏性瞄準 (Sticky Aim)", nil, "StickyAim")
+CreateSlider(TabLegit, "自瞄範圍 (FOV)", "FOV", 50, 800, "px")
 
-local TabRage = CreateTab("暴力 (Rage)", false)
-CreateToggle(TabRage, "靜默自瞄 (Silent Aim)", "SilentAim")
-CreateToggle(TabRage, "一鍵瞬間甩槍 (Snap Aim)", "RageSnap")
-CreateToggle(TabRage, "開鏡自動連發 (Auto Click)", "RageAutoClick")
-CreateToggle(TabRage, "啟用動態物理預判", "UseDynamicPred")
-CreateSlider(TabRage, "預判子彈速度", "BulletSpeed", 500, 5000)
+local TabRage = CreateTab("暴力 Rage", false)
+CreateToggle(TabRage, "靜默自瞄 (Silent Aim)", "攔截射線與滑鼠命中點", "SilentAim")
+CreateToggle(TabRage, "一鍵瞬間甩槍 (Snap Aim)", "左鍵點擊時瞬間拉向最近敵人", "RageSnap")
+CreateToggle(TabRage, "開鏡自動連發 (Rage Auto Click)", nil, "RageAutoClick")
+CreateToggle(TabRage, "動態物理預判", nil, "UseDynamicPred")
+CreateSlider(TabRage, "子彈速度", "BulletSpeed", 500, 5000)
 
-local TabVisuals = CreateTab("透視 (Visuals)", false)
-CreateToggle(TabVisuals, "啟用透視 (ESP)", "ESP")
-CreateToggle(TabVisuals, "恆定方框 (Constant Box)", "ConstantBox")
-CreateToggle(TabVisuals, "顯示血條 (Health Bar)", "HealthBar")
-CreateToggle(TabVisuals, "隊友透視 (Team ESP)", "TeamESP")
+local TabVisuals = CreateTab("透視 Visuals", false)
+CreateToggle(TabVisuals, "啟用透視 (ESP)", nil, "ESP")
+CreateToggle(TabVisuals, "顯示名稱與距離", nil, "NameESP")
+CreateToggle(TabVisuals, "恆定方框 (Constant Box)", nil, "ConstantBox")
+CreateToggle(TabVisuals, "顯示血條 (Health Bar)", nil, "HealthBar")
+CreateToggle(TabVisuals, "顯示隊友透視 (Team ESP)", nil, "TeamESP")
 
-local TabPlayer = CreateTab("玩家 (Player)", false)
-CreateToggle(TabPlayer, "飛行模式 (Fly)", "Fly")
+local TabPlayer = CreateTab("玩家 Player", false)
+CreateToggle(TabPlayer, "飛行模式 (Fly)", "WASD + Space / Ctrl", "Fly")
 CreateSlider(TabPlayer, "飛行速度", "FlySpeed", 20, 300)
-CreateToggle(TabPlayer, "加速模式 (Speed Hack)", "SpeedHack")
+CreateToggle(TabPlayer, "加速模式 (Speed Hack)", nil, "SpeedHack")
 CreateSlider(TabPlayer, "移動速度", "WalkSpeed", 16, 300)
-CreateToggle(TabPlayer, "無限跳躍 (Inf Jump)", "InfJump")
-CreateToggle(TabPlayer, "穿牆模式 (Noclip)", "Noclip", function(state) ToggleNoclip(state) end)
+CreateToggle(TabPlayer, "無限跳躍 (Inf Jump)", nil, "InfJump")
+CreateToggle(TabPlayer, "穿牆模式 (Noclip)", nil, "Noclip", function(state) ToggleNoclip(state) end)
 
--- UI 拖曳 & J 鍵隱藏
+-- 最小化與拖曳
+local minimized = false
+MinBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    Body.Visible = not minimized
+    MinBtn.Text = minimized and "+" or "—"
+    TweenService:Create(Main, TweenInfo.new(0.16), {
+        Size = minimized and UDim2.fromOffset(330, 54) or UDim2.fromOffset(640, 450)
+    }):Play()
+end)
+
 local draggingUI, dragStart, startPos = false, nil, nil
-Main.InputBegan:Connect(function(i)
+Topbar.InputBegan:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.MouseButton1 then
-        draggingUI = true
-        dragStart = i.Position
-        startPos = Main.Position
+        draggingUI = true; dragStart = i.Position; startPos = Main.Position
     end
 end)
 UIS.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1 then
-        draggingUI = false
-    end
+    if i.UserInputType == Enum.UserInputType.MouseButton1 then draggingUI = false end
 end)
 UIS.InputChanged:Connect(function(i)
     if draggingUI and i.UserInputType == Enum.UserInputType.MouseMovement and dragStart and startPos then
@@ -413,7 +546,7 @@ UIS.InputBegan:Connect(function(i, gp)
     end
 end)
 
--- 白名單與 Snap
+-- 白名單 (T / 中鍵) 與 Snap Aim
 UIS.InputBegan:Connect(function(i, gp)
     if not gp and (i.KeyCode == Enum.KeyCode.T or i.UserInputType == Enum.UserInputType.MouseButton3) then
         local c, md, ctr = nil, Settings.FOV, Camera.ViewportSize / 2
@@ -430,15 +563,14 @@ UIS.InputBegan:Connect(function(i, gp)
         if c then Whitelisted[c.UserId] = not Whitelisted[c.UserId] end
     end
     if not gp and i.UserInputType == Enum.UserInputType.MouseButton1 and Settings.RageSnap then
-        local closest, md = nil, math_huge
-        local closestPlayer = nil
+        local closest, closestPlayer, md = nil, nil, math_huge
         for _, p in ipairs(Players:GetPlayers()) do
             local char = p.Character
             local hp = GetHealth(char)
             if p ~= LocalPlayer and char and char:FindFirstChild("Head") and hp > 0 and not IsTeammate(p) then
                 local headPos = char.Head.Position
                 local d = (Camera.CFrame.Position - headPos).Magnitude
-                if d < md and IsVisible(headPos) then
+                if d < md and IsVisible(headPos, char) then
                     md = d; closest = char; closestPlayer = p
                 end
             end
@@ -457,7 +589,7 @@ UIS.JumpRequest:Connect(function()
     end
 end)
 
--- 攔截器（保留原始射線長度）
+-- 攔截器
 if hookmetamethod and getnamecallmethod and checkcaller then
     local OldNC
     OldNC = hookmetamethod(game, "__namecall", function(self, ...)
@@ -486,11 +618,8 @@ if hookmetamethod and getnamecallmethod and checkcaller then
     local OldIdx
     OldIdx = hookmetamethod(game, "__index", function(self, k)
         if not checkcaller() and Settings.SilentAim and _G.SilentTargetPos and typeof(self) == "Instance" and self:IsA("Mouse") then
-            if k == "Hit" then
-                return CFrame_new(_G.SilentTargetPos)
-            elseif k == "Target" and _G.SilentTarget then
-                return _G.SilentTarget:FindFirstChild("Head")
-            end
+            if k == "Hit" then return CFrame_new(_G.SilentTargetPos)
+            elseif k == "Target" and _G.SilentTarget then return _G.SilentTarget:FindFirstChild("Head") end
         end
         return OldIdx(self, k)
     end)
@@ -501,20 +630,29 @@ Players.PlayerRemoving:Connect(function(plr)
     Whitelisted[plr.UserId] = nil
     local d = _G.MUMU_DRAWINGS and _G.MUMU_DRAWINGS[plr]
     if d then
-        pcall(function() d.Box:Remove(); d.HealthBg:Remove(); d.HealthBar:Remove() end)
+        pcall(function()
+            d.Box:Remove(); d.HealthBg:Remove(); d.HealthBar:Remove()
+            if d.NameTag then d.NameTag:Remove() end
+        end)
         _G.MUMU_DRAWINGS[plr] = nil
     end
 end)
 
+local firingLock = false
 local function FireWeapon()
-    if mouse1click then
-        pcall(mouse1click)
-    else
-        local c = Camera.ViewportSize / 2
-        VIM:SendMouseButtonEvent(c.X, c.Y, 0, true, game, 1)
-        task.wait(0.01)
-        VIM:SendMouseButtonEvent(c.X, c.Y, 0, false, game, 1)
-    end
+    if firingLock then return end
+    firingLock = true
+    task.spawn(function()
+        if mouse1click then
+            pcall(mouse1click)
+        else
+            local c = Camera.ViewportSize / 2
+            VIM:SendMouseButtonEvent(c.X, c.Y, 0, true, game, 1)
+            task.wait(0.015)
+            VIM:SendMouseButtonEvent(c.X, c.Y, 0, false, game, 1)
+        end
+        firingLock = false
+    end)
 end
 
 local lastFire = 0
@@ -525,17 +663,12 @@ local KeyMap = {
     [Enum.KeyCode.Space] = { "UP", 1 }, [Enum.KeyCode.LeftControl] = { "DOWN", -1 },
 }
 UIS.InputBegan:Connect(function(i, gp)
-    if not gp and KeyMap[i.KeyCode] then
-        CONTROL[KeyMap[i.KeyCode][1]] = KeyMap[i.KeyCode][2]
-    end
+    if not gp and KeyMap[i.KeyCode] then CONTROL[KeyMap[i.KeyCode][1]] = KeyMap[i.KeyCode][2] end
 end)
 UIS.InputEnded:Connect(function(i)
-    if KeyMap[i.KeyCode] then
-        CONTROL[KeyMap[i.KeyCode][1]] = 0
-    end
+    if KeyMap[i.KeyCode] then CONTROL[KeyMap[i.KeyCode][1]] = 0 end
 end)
 
--- 節流可見性快取
 local VisCache = {}
 local lastVisSweep = 0
 
@@ -543,6 +676,24 @@ local function HideDrawing(d)
     d.Box.Visible = false
     d.HealthBg.Visible = false
     d.HealthBar.Visible = false
+    if d.NameTag then d.NameTag.Visible = false end
+end
+
+local function CheckTriggerTarget(myPos)
+    local char = LocalPlayer.Character
+    local filter = { char, Camera }
+    MUMU_RaycastParams.FilterDescendantsInstances = filter
+    local rayOrigin = myPos
+    local rayDir = Camera.CFrame.LookVector * Settings.MaxDistance
+    local hit = workspace:Raycast(rayOrigin, rayDir, MUMU_RaycastParams)
+    if not hit or not hit.Instance then return false end
+    local model = hit.Instance:FindFirstAncestorOfClass("Model")
+    if not model then return false end
+    local plr = Players:GetPlayerFromCharacter(model)
+    if not plr or plr == LocalPlayer then return false end
+    if IsTeammate(plr) then return false end
+    local hp = GetHealth(model)
+    return hp > 0
 end
 
 _G.MUMU_CONN = RunService.RenderStepped:Connect(function(dt)
@@ -578,15 +729,13 @@ _G.MUMU_CONN = RunService.RenderStepped:Connect(function(dt)
             if vel then vel:Destroy() end
             if lpHum then lpHum.PlatformStand = false end
         end
-        if Settings.SpeedHack and lpHum then
-            lpHum.WalkSpeed = Settings.WalkSpeed
-        end
+        if Settings.SpeedHack and lpHum then lpHum.WalkSpeed = Settings.WalkSpeed end
     end
 
     local myPos = Camera.CFrame.Position
     local isRC = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
     local now = os.clock()
-    local refreshVis = (now - lastVisSweep) >= 0.06
+    local refreshVis = (now - lastVisSweep) >= 0.05
     if refreshVis then lastVisSweep = now end
 
     local bestAimbotTarget, bestAimbotPlayer, bestAimbotDist = nil, nil, Settings.FOV
@@ -596,12 +745,14 @@ _G.MUMU_CONN = RunService.RenderStepped:Connect(function(dt)
         if p ~= LocalPlayer then
             if DrawingOK and not _G.MUMU_DRAWINGS[p] then
                 local box = Drawing.new("Square")
-                box.Color = Color3.fromRGB(255, 50, 50); box.Thickness = 1.5; box.Filled = false
+                box.Thickness = 1.5; box.Filled = false
                 local hBg = Drawing.new("Line")
                 hBg.Color = Color3.fromRGB(0, 0, 0); hBg.Thickness = 4
                 local hBar = Drawing.new("Line")
                 hBar.Thickness = 2
-                _G.MUMU_DRAWINGS[p] = { Box = box, HealthBg = hBg, HealthBar = hBar }
+                local nameTag = Drawing.new("Text")
+                nameTag.Size = 13; nameTag.Center = true; nameTag.Outline = true
+                _G.MUMU_DRAWINGS[p] = { Box = box, HealthBg = hBg, HealthBar = hBar, NameTag = nameTag }
             end
             local d = _G.MUMU_DRAWINGS[p]
             local char = p.Character
@@ -611,52 +762,66 @@ _G.MUMU_CONN = RunService.RenderStepped:Connect(function(dt)
             if char and hrp and head then
                 local hp, maxHp = GetHealth(char)
                 local dist3D = (hrp.Position - myPos).Magnitude
-                if hp > 0 and not IsTeammate(p) and dist3D < Settings.MaxDistance then
-                    if DrawingOK and d then
-                        if Settings.ESP then
-                            local topPos, onScreen = Camera:WorldToViewportPoint(hrp.Position + v3new(0, 2.5, 0))
-                            if onScreen then
-                                local centerPos = Camera:WorldToViewportPoint(hrp.Position)
-                                local bottomPos = Camera:WorldToViewportPoint(hrp.Position - v3new(0, 3, 0))
-                                local width, height
-                                if Settings.ConstantBox then
-                                    width, height = 30, 45
-                                else
-                                    height = math_abs(topPos.Y - bottomPos.Y)
-                                    width = height * 0.6
-                                end
-                                d.Box.Size = v2new(width, height)
-                                d.Box.Position = v2new(centerPos.X - width / 2, centerPos.Y - height / 2)
-                                d.Box.Visible = true
-                                if Settings.HealthBar then
-                                    local pct = math_clamp(hp / maxHp, 0, 1)
-                                    local barX = centerPos.X - width / 2 - 6
-                                    local barYBottom = centerPos.Y + height / 2
-                                    local barYTop = centerPos.Y - height / 2
-                                    d.HealthBg.From = v2new(barX, barYBottom); d.HealthBg.To = v2new(barX, barYTop); d.HealthBg.Visible = true
-                                    d.HealthBar.From = v2new(barX, barYBottom)
-                                    d.HealthBar.To = v2new(barX, barYBottom - (height * pct))
-                                    d.HealthBar.Color = Color3.fromRGB(50, 255, 50); d.HealthBar.Visible = true
-                                else
-                                    d.HealthBg.Visible = false; d.HealthBar.Visible = false
-                                end
+                local isTeam = IsTeammate(p)
+                local showInESP = hp > 0 and dist3D < Settings.MaxDistance and (not isTeam or Settings.TeamESP)
+
+                if DrawingOK and d then
+                    if Settings.ESP and showInESP then
+                        local topPos, onScreen = Camera:WorldToViewportPoint(hrp.Position + v3new(0, 2.6, 0))
+                        if onScreen then
+                            local centerPos = Camera:WorldToViewportPoint(hrp.Position)
+                            local bottomPos = Camera:WorldToViewportPoint(hrp.Position - v3new(0, 3.1, 0))
+                            local width, height
+                            if Settings.ConstantBox then
+                                width, height = 30, 46
                             else
-                                HideDrawing(d)
+                                height = math_clamp(math_abs(topPos.Y - bottomPos.Y), 16, 400)
+                                width = height * 0.58
+                            end
+                            local boxColor = isTeam and Color3.fromRGB(80, 185, 255) or Color3.fromRGB(255, 82, 100)
+                            d.Box.Color = boxColor
+                            d.Box.Size = v2new(width, height)
+                            d.Box.Position = v2new(centerPos.X - width / 2, centerPos.Y - height / 2)
+                            d.Box.Visible = true
+
+                            if Settings.HealthBar then
+                                local pct = math_clamp(hp / maxHp, 0, 1)
+                                local barX = centerPos.X - width / 2 - 6
+                                local barYBottom = centerPos.Y + height / 2
+                                local barYTop = centerPos.Y - height / 2
+                                d.HealthBg.From = v2new(barX, barYBottom); d.HealthBg.To = v2new(barX, barYTop); d.HealthBg.Visible = true
+                                d.HealthBar.From = v2new(barX, barYBottom)
+                                d.HealthBar.To = v2new(barX, barYBottom - (height * pct))
+                                d.HealthBar.Color = Color3.fromRGB(255 * (1 - pct), 220 * pct, 65)
+                                d.HealthBar.Visible = true
+                            else
+                                d.HealthBg.Visible = false; d.HealthBar.Visible = false
+                            end
+
+                            if Settings.NameESP and d.NameTag then
+                                d.NameTag.Text = string.format("%s [%dm]", p.DisplayName, math.floor(dist3D))
+                                d.NameTag.Position = v2new(centerPos.X, centerPos.Y - height / 2 - 16)
+                                d.NameTag.Color = boxColor
+                                d.NameTag.Visible = true
+                            elseif d.NameTag then
+                                d.NameTag.Visible = false
                             end
                         else
                             HideDrawing(d)
                         end
+                    else
+                        HideDrawing(d)
                     end
+                end
 
+                if hp > 0 and not isTeam and dist3D < Settings.MaxDistance then
                     local sp, os2 = Camera:WorldToViewportPoint(head.Position)
                     local dCenter = os2 and (v2new(sp.X, sp.Y) - screenCenter).Magnitude or math_huge
-
                     local vis = VisCache[p]
                     if vis == nil or refreshVis then
-                        vis = IsVisible(head.Position)
+                        vis = IsVisible(head.Position, char)
                         VisCache[p] = vis
                     end
-
                     if vis then
                         if Settings.SilentAim and os2 and dCenter <= Settings.FOV and dist3D < bestSilentDist then
                             bestSilentDist = dist3D; bestSilentTarget = char; bestSilentPlayer = p
@@ -665,8 +830,6 @@ _G.MUMU_CONN = RunService.RenderStepped:Connect(function(dt)
                             bestAimbotDist = dCenter; bestAimbotTarget = char; bestAimbotPlayer = p
                         end
                     end
-                else
-                    if DrawingOK and d then HideDrawing(d) end
                 end
             else
                 if DrawingOK and d then HideDrawing(d) end
@@ -681,23 +844,24 @@ _G.MUMU_CONN = RunService.RenderStepped:Connect(function(dt)
         if Settings.StickyAim and CurrentStickyTarget then
             local hp = GetHealth(CurrentStickyTarget)
             local head = CurrentStickyTarget:FindFirstChild("Head")
-            local valid = hp > 0 and head and isRC
+            local valid = hp > 0 and head and isRC and CurrentStickyPlayer and not IsTeammate(CurrentStickyPlayer)
             if valid then
-                if IsVisible(head.Position) then
-                    StickyGraceUntil = now + 0.15
+                if IsVisible(head.Position, CurrentStickyTarget) then
+                    StickyGraceUntil = now + 0.16
                 elseif now > StickyGraceUntil then
                     valid = false
                 end
             end
-            if not valid then CurrentStickyTarget = nil end
+            if not valid then CurrentStickyTarget = nil; CurrentStickyPlayer = nil end
         end
-        if not CurrentStickyTarget and isRC then
+        if not CurrentStickyTarget and isRC and bestAimbotTarget then
             CurrentStickyTarget = bestAimbotTarget
-            StickyGraceUntil = now + 0.15
+            CurrentStickyPlayer = bestAimbotPlayer
+            StickyGraceUntil = now + 0.16
         end
 
         local activeTarget = (Settings.StickyAim and CurrentStickyTarget) or bestAimbotTarget
-        local activePlayer = (activeTarget == bestAimbotTarget) and bestAimbotPlayer or nil
+        local activePlayer = (Settings.StickyAim and CurrentStickyPlayer) or bestAimbotPlayer
         if activeTarget and isRC then
             local fp = GetPred(activePlayer, activeTarget)
             if fp then
@@ -705,17 +869,27 @@ _G.MUMU_CONN = RunService.RenderStepped:Connect(function(dt)
                 if os and mousemoverel then
                     local dx = sp.X - screenCenter.X
                     local dy = sp.Y - screenCenter.Y
-                    local alpha = Settings.AimbotSens <= 1.05 and 1 or math_clamp((dt or _G.CurrentDT) * (18 / Settings.AimbotSens), 0.05, 1)
+                    local alpha = Settings.AimbotSens <= 1.05 and 1 or math_clamp((dt or _G.CurrentDT) * (20 / Settings.AimbotSens), 0.06, 1)
                     mousemoverel(dx * alpha, dy * alpha)
                 end
             end
         end
     else
         CurrentStickyTarget = nil
+        CurrentStickyPlayer = nil
     end
 
-    if Settings.SilentAim and Settings.RageAutoClick and isRC and _G.SilentTarget and (tick() - lastFire > 0.05) then
+    -- TriggerBot（準星對準敵人自動開火）
+    if Settings.TriggerBot and (now - lastFire) >= Settings.TriggerDelay then
+        if CheckTriggerTarget(myPos) then
+            FireWeapon()
+            lastFire = now
+        end
+    end
+
+    -- Rage 自動連發
+    if Settings.SilentAim and Settings.RageAutoClick and isRC and _G.SilentTarget and (now - lastFire) >= 0.05 then
         FireWeapon()
-        lastFire = tick()
+        lastFire = now
     end
 end)
