@@ -1,4 +1,5 @@
--- MUMU PRO V63 - Stability Patch：連線清理、碰撞／移動狀態還原、相機與快取修正
+-- MUMU PRO V63 - 診斷版：停用全域 Hook 以定位 CoreGui attempt to call a nil value
+-- 注意：Silent Aim 與依賴靜默目標的 Rage Auto Click 在本診斷版停用。
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -7,18 +8,12 @@ local TweenService = game:GetService("TweenService")
 local Camera = workspace.CurrentCamera
 local LocalPlayer = Players.LocalPlayer
 
--- __namecall / __index hook 無法透過普通 Disconnect 卸載。
--- 若本版本已安裝過 hook，拒絕再次執行，避免 hook 鏈持續疊加。
-if _G.MUMU_HOOKS_INSTALLED then
-    warn("MUMU PRO：偵測到已安裝的舊 hook。請重啟遊戲／執行器後再載入，避免重複掛載。")
-    return
-end
+-- 診斷版：不安裝 __namecall / __index 全域 Hook。
+-- 請先完全關閉 Roblox 與執行器，再重新開啟後測試。
 
 local v2new, v3new = Vector2.new, Vector3.new
 local math_clamp, math_abs, math_huge = math.clamp, math.abs, math.huge
 local CFrame_new = CFrame.new
-local Ray_new = Ray.new
-local unpack_fn = (table and table.unpack) or unpack
 
 -- 清理舊連線與繪圖
 local function safeDisconnect(conn)
@@ -782,13 +777,12 @@ CreateToggle(TabLegit, "黏性瞄準 (Sticky Aim)", nil, "StickyAim")
 CreateSlider(TabLegit, "自瞄範圍 (FOV)", "FOV", 50, 800, "px")
 
 local TabRage = CreateTab("暴力 Rage", false)
-CreateToggle(TabRage, "靜默自瞄 (Silent Aim)", "攔截射線與滑鼠命中點", "SilentAim")
-CreateSlider(TabRage, "靜默鎖定節流", "SilentStickTime", 0.02, 0.25, "s")
+-- 診斷版停用：Silent Aim（依賴全域 Hook）。
 CreateToggle(TabRage, "連射持續甩槍 (Hold Snap)", "左鍵按住連射時持續跟隨目標", "HoldSnap")
 CreateSlider(TabRage, "甩槍跟隨強度", "SnapStrength", 0.1, 1.0)
 CreateSlider(TabRage, "甩槍搜尋範圍", "SnapFOV", 80, 800, "px")
 CreateToggle(TabRage, "單發瞬間甩槍 (Snap Aim)", nil, "RageSnap")
-CreateToggle(TabRage, "開鏡自動連發 (Rage Auto Click)", nil, "RageAutoClick")
+-- 診斷版停用：Rage Auto Click（依賴靜默目標）。
 CreateToggle(TabRage, "動態物理預判", nil, "UseDynamicPred")
 CreateSlider(TabRage, "子彈速度", "BulletSpeed", 500, 5000)
 
@@ -869,50 +863,8 @@ trackConnection(UIS.JumpRequest, function()
 	end
 end)
 
--- 攔截器（增加起點/方向安全防護）
-if hookmetamethod and getnamecallmethod and checkcaller then
-	local hookGuard = false
-	local OldNC
-	OldNC = hookmetamethod(game, "__namecall", function(self, ...)
-		if hookGuard or checkcaller() or not Settings.SilentAim or not _G.SilentTargetPos then
-			return OldNC(self, ...)
-		end
-		local m = getnamecallmethod()
-		local a = { ... }
-		hookGuard = true
-		local ok, res = pcall(function()
-			if m == "Raycast" and typeof(a[1]) == "Vector3" and typeof(a[2]) == "Vector3" then
-				local origLen = a[2].Magnitude
-				local dir = (_G.SilentTargetPos - a[1])
-				if origLen > 1e-3 and dir.Magnitude > 1e-3 and a[2].Magnitude > 1e-3 and dir.Unit:Dot(a[2].Unit) > -0.2 then
-					a[2] = dir.Unit * origLen
-					return OldNC(self, unpack_fn(a))
-				end
-			elseif (m == "FindPartOnRay" or m == "FindPartOnRayWithIgnoreList") and typeof(a[1]) == "Ray" then
-				local origLen = a[1].Direction.Magnitude
-				local dir = (_G.SilentTargetPos - a[1].Origin)
-				if origLen > 1e-3 and dir.Magnitude > 1e-3 then
-					a[1] = Ray_new(a[1].Origin, dir.Unit * origLen)
-					return OldNC(self, unpack_fn(a))
-				end
-			end
-			return OldNC(self, ...)
-		end)
-		hookGuard = false
-		if ok then return res end
-		return OldNC(self, ...)
-	end)
-
-	local OldIdx
-	OldIdx = hookmetamethod(game, "__index", function(self, k)
-		if not checkcaller() and Settings.SilentAim and _G.SilentTargetPos and typeof(self) == "Instance" and self:IsA("Mouse") then
-			if k == "Hit" then return CFrame_new(_G.SilentTargetPos)
-			elseif k == "Target" and _G.SilentTarget then return GetAimPart(_G.SilentTarget) end
-		end
-		return OldIdx(self, k)
-	end)
-	_G.MUMU_HOOKS_INSTALLED = true
-end
+-- 診斷版：刻意停用全域攔截器，避免改寫 Roblox CoreGui 的呼叫流程。
+-- 因此 Silent Aim / 靜默命中點重導向在此版本不提供。
 
 trackConnection(Players.PlayerRemoving, function(plr)
 	VelocityCache[plr] = nil
