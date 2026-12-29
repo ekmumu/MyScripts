@@ -1,4 +1,6 @@
--- MUMU PRO V63 - 診斷版：停用全域 Hook 以定位 CoreGui attempt to call a nil value
+-- MUMU PRO V64 - 穩定性加強版（以已成功顯示 UI 的 V63 診斷版為基礎）
+-- 強化：安全 Drawing 建立、RenderStepped 錯誤隔離、FireWeapon 解鎖保護、卸載清理。
+-- 不安裝全域 Hook；Silent Aim / 靜默命中點重導向維持停用。
 -- 注意：Silent Aim 與依賴靜默目標的 Rage Auto Click 在本診斷版停用。
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -59,19 +61,26 @@ trackConnection(workspace:GetPropertyChangedSignal("CurrentCamera"), function()
 	Camera = workspace.CurrentCamera or Camera
 end)
 
-if _G.MUMU_DRAWINGS then
-	for _, d in pairs(_G.MUMU_DRAWINGS) do
-		pcall(function()
-			d.Box:Remove()
-			d.HealthBg:Remove()
-			d.HealthBar:Remove()
-			if d.NameTag then d.NameTag:Remove() end
-		end)
+local function safeRemoveDrawing(object)
+	if object then
+		pcall(function() object:Remove() end)
 	end
 end
-if _G.MUMU_FOV_CIRCLE then
-	pcall(function() _G.MUMU_FOV_CIRCLE:Remove() end)
+
+local function removePlayerDrawing(d)
+	if not d then return end
+	safeRemoveDrawing(d.Box)
+	safeRemoveDrawing(d.HealthBg)
+	safeRemoveDrawing(d.HealthBar)
+	safeRemoveDrawing(d.NameTag)
 end
+
+if _G.MUMU_DRAWINGS then
+	for _, d in pairs(_G.MUMU_DRAWINGS) do
+		removePlayerDrawing(d)
+	end
+end
+safeRemoveDrawing(_G.MUMU_FOV_CIRCLE)
 
 _G.MUMU_DRAWINGS = {}
 _G.CurrentDT = 1 / 60
@@ -80,14 +89,46 @@ _G.MUMU_DT_CONN = trackConnection(RunService.RenderStepped, function(dt)
 end)
 
 local DrawingOK = (typeof(Drawing) == "table" or typeof(Drawing) == "userdata") and (Drawing.new ~= nil)
-if DrawingOK then
-	_G.MUMU_FOV_CIRCLE = Drawing.new("Circle")
-	_G.MUMU_FOV_CIRCLE.Color = Color3.fromRGB(108, 152, 255)
-	_G.MUMU_FOV_CIRCLE.Thickness = 1.4
-	_G.MUMU_FOV_CIRCLE.Filled = false
-	_G.MUMU_FOV_CIRCLE.Transparency = 0.65
-	_G.MUMU_FOV_CIRCLE.Visible = false
+local function safeDrawingNew(kind)
+	if not DrawingOK then return nil end
+	local ok, object = pcall(function() return Drawing.new(kind) end)
+	if ok then return object end
+	return nil
 end
+
+local function createPlayerDrawing()
+	local box = safeDrawingNew("Square")
+	local healthBg = safeDrawingNew("Line")
+	local healthBar = safeDrawingNew("Line")
+	if not box or not healthBg or not healthBar then
+		safeRemoveDrawing(box)
+		safeRemoveDrawing(healthBg)
+		safeRemoveDrawing(healthBar)
+		return nil
+	end
+	local nameTag = safeDrawingNew("Text")
+	pcall(function() box.Thickness = 1.5; box.Filled = false end)
+	pcall(function() healthBg.Color = Color3.fromRGB(0, 0, 0); healthBg.Thickness = 4 end)
+	pcall(function() healthBar.Thickness = 2 end)
+	if nameTag then
+		pcall(function() nameTag.Size = 13; nameTag.Center = true; nameTag.Outline = true end)
+	end
+	return { Box = box, HealthBg = healthBg, HealthBar = healthBar, NameTag = nameTag }
+end
+
+if DrawingOK then
+	_G.MUMU_FOV_CIRCLE = safeDrawingNew("Circle")
+	if _G.MUMU_FOV_CIRCLE then
+		pcall(function()
+			_G.MUMU_FOV_CIRCLE.Color = Color3.fromRGB(108, 152, 255)
+			_G.MUMU_FOV_CIRCLE.Thickness = 1.4
+			_G.MUMU_FOV_CIRCLE.Filled = false
+			_G.MUMU_FOV_CIRCLE.Transparency = 0.65
+			_G.MUMU_FOV_CIRCLE.Visible = false
+		end)
+	end
+end
+local DrawingFailedPlayers = {}
 
 local Whitelisted = {}
 local Settings = {
@@ -417,7 +458,7 @@ Title.Parent = Topbar
 local VerPill = Instance.new("TextLabel")
 VerPill.Size = UDim2.fromOffset(46, 20)
 VerPill.Position = UDim2.new(0, 126, 0.5, -10)
-VerPill.Text = "V63"
+VerPill.Text = "V64"
 VerPill.TextColor3 = Theme.Accent
 VerPill.Font = Enum.Font.GothamBold
 VerPill.TextSize = 11
@@ -477,6 +518,17 @@ Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 9)
 local minStroke = Instance.new("UIStroke", MinBtn)
 minStroke.Color = Theme.Stroke
 minStroke.Transparency = 0.35
+
+local UnloadBtn = Instance.new("TextButton")
+UnloadBtn.Size = UDim2.fromOffset(34, 34)
+UnloadBtn.Position = UDim2.new(1, -90, 0.5, -17)
+UnloadBtn.Text = "×"
+UnloadBtn.TextColor3 = Color3.fromRGB(255, 130, 130)
+UnloadBtn.Font = Enum.Font.GothamBold
+UnloadBtn.TextSize = 20
+UnloadBtn.BackgroundColor3 = Theme.Card
+UnloadBtn.Parent = Topbar
+Instance.new("UICorner", UnloadBtn).CornerRadius = UDim.new(0, 9)
 
 local Body = Instance.new("Frame")
 Body.Size = UDim2.new(1, 0, 1, -56)
@@ -869,6 +921,7 @@ end)
 trackConnection(Players.PlayerRemoving, function(plr)
 	VelocityCache[plr] = nil
 	VisCache[plr] = nil
+	DrawingFailedPlayers[plr] = nil
 	Whitelisted[plr.UserId] = nil
 	if CurrentStickyPlayer == plr then
 		CurrentStickyPlayer = nil
@@ -880,10 +933,7 @@ trackConnection(Players.PlayerRemoving, function(plr)
 	end
 	local d = _G.MUMU_DRAWINGS and _G.MUMU_DRAWINGS[plr]
 	if d then
-		pcall(function()
-			d.Box:Remove(); d.HealthBg:Remove(); d.HealthBar:Remove()
-			if d.NameTag then d.NameTag:Remove() end
-		end)
+		removePlayerDrawing(d)
 		_G.MUMU_DRAWINGS[plr] = nil
 	end
 end)
@@ -893,14 +943,20 @@ local function FireWeapon()
 	if firingLock then return end
 	firingLock = true
 	task.spawn(function()
-		if mouse1click then pcall(mouse1click)
-		else
-			local c = Camera.ViewportSize / 2
-			VIM:SendMouseButtonEvent(c.X, c.Y, 0, true, game, 1)
-			task.wait(0.015)
-			VIM:SendMouseButtonEvent(c.X, c.Y, 0, false, game, 1)
-		end
+		local ok, err = pcall(function()
+			if mouse1click then
+				mouse1click()
+			else
+				local cameraNow = workspace.CurrentCamera
+				if not cameraNow then return end
+				local center = cameraNow.ViewportSize / 2
+				VIM:SendMouseButtonEvent(center.X, center.Y, 0, true, game, 1)
+				task.wait(0.015)
+				VIM:SendMouseButtonEvent(center.X, center.Y, 0, false, game, 1)
+			end
+		end)
 		firingLock = false
+		if not ok then warn("MUMU FireWeapon error: " .. tostring(err)) end
 	end)
 end
 
@@ -920,6 +976,8 @@ end)
 
 local lastVisSweep = 0
 local wasFlying = false
+local Unloaded = false
+local lastRenderErrorAt = 0
 local flyingHumanoid = nil
 local previousPlatformStand = nil
 
@@ -971,13 +1029,17 @@ local function CheckTriggerTarget(myPos)
 end
 
 _G.MUMU_CONN = trackConnection(RunService.RenderStepped, function(dt)
+	if Unloaded then return end
+	local ok, err = pcall(function()
 	Camera = workspace.CurrentCamera or Camera
 	if not Camera then return end
 	local screenCenter = Camera.ViewportSize / 2
 	if _G.MUMU_FOV_CIRCLE then
-		_G.MUMU_FOV_CIRCLE.Position = screenCenter
-		_G.MUMU_FOV_CIRCLE.Radius = Settings.FOV
-		_G.MUMU_FOV_CIRCLE.Visible = Settings.Aimbot and Settings.ShowFOV
+		pcall(function()
+			_G.MUMU_FOV_CIRCLE.Position = screenCenter
+			_G.MUMU_FOV_CIRCLE.Radius = Settings.FOV
+			_G.MUMU_FOV_CIRCLE.Visible = Settings.Aimbot and Settings.ShowFOV
+		end)
 	end
 
 	local lpChar = LocalPlayer.Character
@@ -1033,12 +1095,13 @@ _G.MUMU_CONN = trackConnection(RunService.RenderStepped, function(dt)
 
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= LocalPlayer then
-			if DrawingOK and not _G.MUMU_DRAWINGS[p] then
-				local box = Drawing.new("Square"); box.Thickness = 1.5; box.Filled = false
-				local hBg = Drawing.new("Line"); hBg.Color = Color3.fromRGB(0, 0, 0); hBg.Thickness = 4
-				local hBar = Drawing.new("Line"); hBar.Thickness = 2
-				local nameTag = Drawing.new("Text"); nameTag.Size = 13; nameTag.Center = true; nameTag.Outline = true
-				_G.MUMU_DRAWINGS[p] = { Box = box, HealthBg = hBg, HealthBar = hBar, NameTag = nameTag }
+			if Settings.ESP and DrawingOK and not _G.MUMU_DRAWINGS[p] and not DrawingFailedPlayers[p] then
+				local drawing = createPlayerDrawing()
+				if drawing then
+					_G.MUMU_DRAWINGS[p] = drawing
+				else
+					DrawingFailedPlayers[p] = true
+				end
 			end
 			local d = _G.MUMU_DRAWINGS[p]
 			local char = p.Character
@@ -1180,5 +1243,59 @@ _G.MUMU_CONN = trackConnection(RunService.RenderStepped, function(dt)
 	if Settings.SilentAim and Settings.RageAutoClick and isRC and _G.SilentTarget and (now - lastFire) >= 0.05 then
 		FireWeapon(); lastFire = now
 	end
+	end)
+	if not ok then
+		local errorNow = os.clock()
+		if errorNow - lastRenderErrorAt >= 3 then
+			lastRenderErrorAt = errorNow
+			warn("MUMU RenderStepped error: " .. tostring(err))
+		end
+	end
 end)
-warn("MUMU_LOADED")
+
+local function UnloadMUMU()
+	if Unloaded then return end
+	Unloaded = true
+
+	-- Restore character state before disconnecting the update loop.
+	pcall(function() ToggleNoclip(false) end)
+	pcall(function() ApplySpeedHack(nil, false) end)
+	if flyingHumanoid and flyingHumanoid.Parent then
+		pcall(function()
+			flyingHumanoid.PlatformStand = previousPlatformStand == true
+			if not previousPlatformStand then flyingHumanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end
+		end)
+	end
+	local character = LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root then
+		local gyro = root:FindFirstChild("MUMU_GYRO")
+		local velocity = root:FindFirstChild("MUMU_VELOCITY")
+		if gyro then pcall(function() gyro:Destroy() end) end
+		if velocity then pcall(function() velocity:Destroy() end) end
+	end
+	for key in pairs(CONTROL) do CONTROL[key] = 0 end
+
+	disconnectList(_G.MUMU_CONNECTIONS)
+	_G.MUMU_CONNECTIONS = {}
+	safeDisconnect(_G.MUMU_NOCLIP)
+	safeDisconnect(_G.MUMU_NOCLIP_ADDED)
+	safeDisconnect(_G.MUMU_NOCLIP_CHAR)
+	_G.MUMU_CONN = nil
+	_G.MUMU_DT_CONN = nil
+	_G.MUMU_NOCLIP = nil
+	_G.MUMU_NOCLIP_ADDED = nil
+	_G.MUMU_NOCLIP_CHAR = nil
+
+	for _, d in pairs(_G.MUMU_DRAWINGS or {}) do removePlayerDrawing(d) end
+	_G.MUMU_DRAWINGS = {}
+	safeRemoveDrawing(_G.MUMU_FOV_CIRCLE)
+	_G.MUMU_FOV_CIRCLE = nil
+	_G.SilentTarget = nil
+	_G.SilentTargetPos = nil
+	if SG and SG.Parent then pcall(function() SG:Destroy() end) end
+	warn("MUMU_UNLOADED：已清理連線、繪圖與角色狀態。")
+end
+
+UnloadBtn.MouseButton1Click:Connect(UnloadMUMU)
+warn("MUMU_LOADED | Drawing=" .. tostring(DrawingOK) .. " | GlobalHook=OFF | SilentAim=OFF")
