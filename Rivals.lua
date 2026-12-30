@@ -132,12 +132,14 @@ local DrawingFailedPlayers = {}
 
 local Whitelisted = {}
 local Settings = {
-	ESP = true, TeamESP = false, ConstantBox = false, HealthBar = true, NameESP = true,
-	Aimbot = false, WallCheck = true, TriggerBot = false, TriggerDelay = 0.04,
-	AimbotSens = 2.0, FOV = 220, StickyAim = true, ShowFOV = true,
+	-- 開場只啟用 ESP 及其顯示子選項；隊友 ESP 也預設顯示。
+	ESP = true, TeamESP = true, ConstantBox = false, HealthBar = true, NameESP = true,
+	-- 其他功能開場全部關閉。
+	Aimbot = false, WallCheck = false, TriggerBot = false, TriggerDelay = 0.04,
+	AimbotSens = 1.0, FOV = 220, StickyAim = false, ShowFOV = false,
 	SilentAim = false, SilentStickTime = 0.09, SilentHitPart = "Head",
-	RageAutoClick = false, UseDynamicPred = true, BulletSpeed = 3500,
-	RageSnap = false, HoldSnap = true, SnapStrength = 0.85, SnapFOV = 350,
+	RageAutoClick = false, UseDynamicPred = false, BulletSpeed = 3500,
+	RageSnap = false, HoldSnap = false, SnapStrength = 0.85, SnapFOV = 350,
 	TeamCheck = true, TeamMode = "Auto",
 	Fly = false, FlySpeed = 100, Noclip = false, InfJump = false, SpeedHack = false, WalkSpeed = 100,
 	PingComp = 0.05, StaticPred = 0.12, MaxDistance = 600
@@ -817,7 +819,7 @@ local function CreateSlider(parent, name, key, min, max, suffix)
 	end)
 end
 
-local TabLegit = CreateTab("常規 Legit", true)
+local TabLegit = CreateTab("常規 Legit", false)
 CreateToggle(TabLegit, "啟用自瞄 (Aimbot)", "按住右鍵平滑追蹤目標", "Aimbot")
 CreateToggle(TabLegit, "隊伍偵測 (Team Check)", "自動排除隊友", "TeamCheck")
 CreateToggle(TabLegit, "自動開火 (TriggerBot)", "準星對準可見敵人時自動射擊", "TriggerBot")
@@ -838,7 +840,7 @@ CreateToggle(TabRage, "單發瞬間甩槍 (Snap Aim)", nil, "RageSnap")
 CreateToggle(TabRage, "動態物理預判", nil, "UseDynamicPred")
 CreateSlider(TabRage, "子彈速度", "BulletSpeed", 500, 5000)
 
-local TabVisuals = CreateTab("透視 Visuals", false)
+local TabVisuals = CreateTab("透視 Visuals", true)
 CreateToggle(TabVisuals, "啟用透視 (ESP)", nil, "ESP")
 CreateToggle(TabVisuals, "顯示名稱與距離", nil, "NameESP")
 CreateToggle(TabVisuals, "恆定方框 (Constant Box)", nil, "ConstantBox")
