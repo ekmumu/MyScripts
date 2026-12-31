@@ -93,7 +93,7 @@ local Whitelisted = {}
 local Settings = {
 	ESP = true, TeamESP = true, ConstantBox = false, HealthBar = true, NameESP = true,
 	Aimbot = false, WallCheck = false, TriggerBot = false, TriggerDelay = 0.04,
-	AimbotSens = 1.0, FOV = 220, StickyAim = false, ShowFOV = false,
+	AimbotSens = 1.0, FOV = 220, StickyAim = true, ShowFOV = false,
 	SilentAim = false, SilentStickTime = 0.09, SilentHitPart = "Head",
 	RageAutoClick = false, UseDynamicPred = false, BulletSpeed = 3500,
 	RageSnap = false, HoldSnap = false, SnapStrength = 0.85, SnapFOV = 350,
@@ -234,7 +234,8 @@ end
 
 local function GetAimPart(char)
 	if not char then return nil end
-	return char:FindFirstChild(Settings.SilentHitPart) or char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+	-- 一般瞄準優先固定使用頭部，避免部位在不同設定間切換。
+	return char:FindFirstChild("Head") or char:FindFirstChild(Settings.SilentHitPart) or char:FindFirstChild("HumanoidRootPart")
 end
 
 local function GetPred(player, tChar)
@@ -1146,37 +1147,56 @@ _G.MUMU_CONN = trackConnection(RunService.RenderStepped, function(dt)
 		end
 	end
 
-	-- 一般 Aimbot
+	-- 一般 Aimbot：固定瞄準 Head，關閉位置預判，降低每幀移動量以減少越頭。
 	if Settings.Aimbot then
 		if Settings.StickyAim and CurrentStickyTarget then
 			local hp = GetHealth(CurrentStickyTarget)
-			local part = GetAimPart(CurrentStickyTarget)
-			local valid = hp > 0 and part and isRC and CurrentStickyPlayer and not IsTeammate(CurrentStickyPlayer)
+			local head = CurrentStickyTarget:FindFirstChild("Head")
+			local valid = hp > 0 and head and isRC and CurrentStickyPlayer and not IsTeammate(CurrentStickyPlayer)
 			if valid then
-				if IsVisible(part.Position, CurrentStickyTarget) then StickyGraceUntil = now + 0.16
-				elseif now > StickyGraceUntil then valid = false end
+				if IsVisible(head.Position, CurrentStickyTarget) then
+					StickyGraceUntil = now + 0.16
+				elseif now > StickyGraceUntil then
+					valid = false
+				end
 			end
-			if not valid then CurrentStickyTarget = nil; CurrentStickyPlayer = nil end
+			if not valid then
+				CurrentStickyTarget = nil
+				CurrentStickyPlayer = nil
+			end
 		end
+
 		if not CurrentStickyTarget and isRC and bestAimbotTarget then
-			CurrentStickyTarget = bestAimbotTarget; CurrentStickyPlayer = bestAimbotPlayer; StickyGraceUntil = now + 0.16
+			CurrentStickyTarget = bestAimbotTarget
+			CurrentStickyPlayer = bestAimbotPlayer
+			StickyGraceUntil = now + 0.16
 		end
 
 		local activeTarget = (Settings.StickyAim and CurrentStickyTarget) or bestAimbotTarget
 		local activePlayer = (Settings.StickyAim and CurrentStickyPlayer) or bestAimbotPlayer
 		if activeTarget and isRC then
-			local fp = GetPred(activePlayer, activeTarget)
-			if fp then
-				local sp, os = Camera:WorldToViewportPoint(fp)
-				if os and mousemoverel then
-					local dx, dy = sp.X - screenCenter.X, sp.Y - screenCenter.Y
-					local alpha = Settings.AimbotSens <= 1.05 and 1 or math_clamp((dt or _G.CurrentDT) * (20 / Settings.AimbotSens), 0.06, 1)
-					mousemoverel(dx * alpha, dy * alpha)
+			local head = activeTarget:FindFirstChild("Head")
+			if head then
+				-- 不使用 GetPred，避免移動預判把準星帶過頭。
+				local sp, onScreen = Camera:WorldToViewportPoint(head.Position)
+				if onScreen and mousemoverel then
+					local dx = sp.X - screenCenter.X
+					local dy = sp.Y - screenCenter.Y
+
+					-- 以較低比例逐步修正，並限制單幀位移，減少來回震盪。
+					local frameDt = math_clamp(dt or _G.CurrentDT or (1 / 60), 1 / 240, 0.1)
+					local alpha = math_clamp(frameDt * 9, 0.06, 0.22)
+					local moveX = math_clamp(dx * alpha, -18, 18)
+					local moveY = math_clamp(dy * alpha, -18, 18)
+					if math_abs(moveX) > 0.15 or math_abs(moveY) > 0.15 then
+						mousemoverel(moveX, moveY)
+					end
 				end
 			end
 		end
 	else
-		CurrentStickyTarget = nil; CurrentStickyPlayer = nil
+		CurrentStickyTarget = nil
+		CurrentStickyPlayer = nil
 	end
 
 	if Settings.TriggerBot and (now - lastFire) >= Settings.TriggerDelay and CheckTriggerTarget(myPos) then
